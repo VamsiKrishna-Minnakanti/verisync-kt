@@ -11,9 +11,11 @@ VeriSync is a pure-Kotlin mobile platform SDK designed to eliminate two silent f
 
 ## Modules
 
-- **`:core`** — Zero-framework-lock-in Kotlin core (`kotlinx.coroutines`, `kotlinx.serialization`):
+- **`:core` (`verisync-core`)** — Domain-agnostic Kotlin core (`kotlinx.coroutines`, `kotlinx.serialization`):
   - `provenance`: Orthogonal `ProvenanceAxis`, `VerificationState`, `UncertaintyInterval`, formal `EpistemicLattice`, `EpistemicRecord`, and deterministic `ExportSafetyGate`.
   - `sync`: `OwnerScope`, revision-fenced `OutboxMutation` with deletion tombstones, pluggable `PartitionStore` (`InMemoryPartitionStore` + crash-safe `AtomicFilePartitionStore`), `SyncTransport`, and `VeriSyncEngine`.
+  - `telemetry`: Zero-PII `VeriSyncTelemetry` & `TelemetrySnapshot` measuring quarantined clinical exports, mean AI correction delta, and sync-fence events.
+- **`:health-adapter` (`verisync-health-adapter`)** — Reference nutrition & Health Connect / HealthKit export adapter aligned with `/api/mobile/v1` (`MealRecord`, `MealPlateItem`, `MealEpistemicAdapter`).
 - **`:benchmarks`** — Reproducible 10,000-cycle deterministic fault-injection chaos harness comparing VeriSync against a conventional naive baseline.
 
 ## Reproducible Benchmark Results
@@ -37,9 +39,10 @@ Run locally with `./gradlew :benchmarks:run` (`seed = 20261221`, Java `17.0.12`,
 | `VeriSyncEngine.upsert` (`InMemoryPartitionStore`) | 10,000 | 25.92 µs | 94.04 µs |
 | `VeriSyncEngine.upsert` (`AtomicFilePartitionStore` durable disk) | 500 | 272.75 µs | 907.88 µs |
 
-## Quick Verification
+## Quick Verification & Local Maven Publish
 
 ```bash
-./gradlew :core:test
+./gradlew :core:test :health-adapter:test
 ./gradlew :benchmarks:run
+./gradlew :core:publishToMavenLocal :health-adapter:publishToMavenLocal
 ```
