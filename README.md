@@ -1,6 +1,7 @@
-> **PRIVATE PRE-RELEASE REPOSITORY** — Keep private until patentability / IP review is complete.
-
 # VeriSync (`io.github.vamsikrishna.verisync`)
+
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/badge/Release-v0.1.0-06B6D4.svg)](https://github.com/VamsiKrishna-Minnakanti/verisync-kt/releases/tag/v0.1.0)
 
 **Multi-Axis Epistemic Provenance & Revision-Fenced Offline Sync Engine for AI-Assisted Mobile Health and Regulated Systems**
 
@@ -24,21 +25,30 @@ VeriSync is a pure-Kotlin mobile platform SDK (`v0.1.0`) designed to eliminate t
 
 ## Quickstart
 
-### 1. Local Gradle Installation (`v0.1.0`)
+### 1. Gradle Installation (`v0.1.0`)
 
+**Via JitPack:**
+```kotlin
+repositories {
+    mavenCentral()
+    maven("https://jitpack.io")
+}
+
+dependencies {
+    implementation("com.github.VamsiKrishna-Minnakanti.verisync-kt:verisync-core:v0.1.0")
+    // Optional: nutrition & Health Connect adapter
+    implementation("com.github.VamsiKrishna-Minnakanti.verisync-kt:verisync-health-adapter:v0.1.0")
+}
+```
+
+**Or via Local Maven (`publishToMavenLocal`):**
 ```bash
 ./gradlew :core:publishToMavenLocal :health-adapter:publishToMavenLocal
 ```
 
 ```kotlin
-repositories {
-    mavenLocal()
-    mavenCentral()
-}
-
 dependencies {
     implementation("io.github.vamsikrishna.verisync:verisync-core:0.1.0")
-    // Optional: nutrition & Health Connect adapter
     implementation("io.github.vamsikrishna.verisync:verisync-health-adapter:0.1.0")
 }
 ```
