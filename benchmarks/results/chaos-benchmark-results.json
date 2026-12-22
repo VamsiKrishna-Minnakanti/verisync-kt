@@ -1,0 +1,62 @@
+{
+    "generatedAtUtc": "2026-12-22T02:55:49.352406Z",
+    "seed": 20261221,
+    "javaVersion": "17.0.12",
+    "osName": "Mac OS X",
+    "osArch": "aarch64",
+    "totalChaosCycles": 10000,
+    "scenarios": [
+        {
+            "name": "Stale-ACK Mid-Flight Edit Loss",
+            "cycles": 2500,
+            "baselineFailures": 2500,
+            "verisyncFailures": 0,
+            "baselineFailureRatePct": 100.0,
+            "verisyncFailureRatePct": 0.0
+        },
+        {
+            "name": "Background Refresh Rollback / Tombstone Resurrection",
+            "cycles": 2500,
+            "baselineFailures": 2500,
+            "verisyncFailures": 0,
+            "baselineFailureRatePct": 100.0,
+            "verisyncFailureRatePct": 0.0
+        },
+        {
+            "name": "Mid-Flight Account Switch Cross-Account Leak",
+            "cycles": 2000,
+            "baselineFailures": 2000,
+            "verisyncFailures": 0,
+            "baselineFailureRatePct": 100.0,
+            "verisyncFailureRatePct": 0.0
+        },
+        {
+            "name": "AI Confirmation Conflation (Unverified Clinical Export)",
+            "cycles": 3000,
+            "baselineFailures": 3000,
+            "verisyncFailures": 0,
+            "baselineFailureRatePct": 100.0,
+            "verisyncFailureRatePct": 0.0
+        }
+    ],
+    "latencies": [
+        {
+            "operation": "Epistemic confirmAxis + Interval + ExportSafetyGate",
+            "samples": 10000,
+            "p50Micros": 1.21,
+            "p99Micros": 3.25
+        },
+        {
+            "operation": "VeriSyncEngine.upsert (InMemoryPartitionStore)",
+            "samples": 10000,
+            "p50Micros": 25.92,
+            "p99Micros": 94.04
+        },
+        {
+            "operation": "VeriSyncEngine.upsert (AtomicFilePartitionStore durable disk)",
+            "samples": 500,
+            "p50Micros": 272.75,
+            "p99Micros": 907.88
+        }
+    ]
+}

@@ -13,11 +13,33 @@ VeriSync is a pure-Kotlin mobile platform SDK designed to eliminate two silent f
 
 - **`:core`** — Zero-framework-lock-in Kotlin core (`kotlinx.coroutines`, `kotlinx.serialization`):
   - `provenance`: Orthogonal `ProvenanceAxis`, `VerificationState`, `UncertaintyInterval`, formal `EpistemicLattice`, `EpistemicRecord`, and deterministic `ExportSafetyGate`.
-  - `sync` *(Day 2)*: Revision-fenced durable outbox, tombstone-safe pending-overlay merge, and hardware-ready owner-partition isolation.
-- **`:benchmarks`** *(Day 3)*: Reproducible 10,000-cycle fault-injection chaos harness comparing VeriSync against naive last-write-wins baselines.
+  - `sync`: `OwnerScope`, revision-fenced `OutboxMutation` with deletion tombstones, pluggable `PartitionStore` (`InMemoryPartitionStore` + crash-safe `AtomicFilePartitionStore`), `SyncTransport`, and `VeriSyncEngine`.
+- **`:benchmarks`** — Reproducible 10,000-cycle deterministic fault-injection chaos harness comparing VeriSync against a conventional naive baseline.
+
+## Reproducible Benchmark Results
+
+Run locally with `./gradlew :benchmarks:run` (`seed = 20261221`, Java `17.0.12`, `Mac OS X aarch64`). Full artifacts: [`benchmarks/results/chaos-benchmark-report.md`](benchmarks/results/chaos-benchmark-report.md) and [`benchmarks/results/chaos-benchmark-results.json`](benchmarks/results/chaos-benchmark-results.json).
+
+### Fault-Injection Safety Comparison (10,000 Deterministic Cycles)
+
+| Scenario | Cycles | Naive Baseline Failures | VeriSync Failures |
+| :--- | ---: | ---: | ---: |
+| Stale-ACK Mid-Flight Edit Loss | 2,500 | 2,500 (100.00%) | **0 (0.00%)** |
+| Background Refresh Rollback / Tombstone Resurrection | 2,500 | 2,500 (100.00%) | **0 (0.00%)** |
+| Mid-Flight Account Switch Cross-Account Leak | 2,000 | 2,000 (100.00%) | **0 (0.00%)** |
+| AI Confirmation Conflation (Unverified Clinical Export) | 3,000 | 3,000 (100.00%) | **0 (0.00%)** |
+
+### Hot-Path Latency
+
+| Operation | Samples | p50 (µs) | p99 (µs) |
+| :--- | ---: | ---: | ---: |
+| Epistemic `confirmAxis` + `UncertaintyInterval` + `ExportSafetyGate` | 10,000 | 1.21 µs | 3.25 µs |
+| `VeriSyncEngine.upsert` (`InMemoryPartitionStore`) | 10,000 | 25.92 µs | 94.04 µs |
+| `VeriSyncEngine.upsert` (`AtomicFilePartitionStore` durable disk) | 500 | 272.75 µs | 907.88 µs |
 
 ## Quick Verification
 
 ```bash
 ./gradlew :core:test
+./gradlew :benchmarks:run
 ```
