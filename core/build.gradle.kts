@@ -6,11 +6,18 @@ plugins {
 
 kotlin {
     jvmToolchain(17)
+    explicitApi()
+}
+
+java {
+    withSourcesJar()
+    withJavadocJar()
 }
 
 dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.sqlite.jdbc)
 
     testImplementation(libs.junit.jupiter.api)
     testRuntimeOnly(libs.junit.jupiter.engine)
@@ -28,7 +35,9 @@ publishing {
             artifactId = "verisync-core"
             pom {
                 name.set("VeriSync Core")
-                description.set("Multi-axis epistemic provenance and revision-fenced offline sync engine for Kotlin/Android")
+                description.set(
+                    "Multi-axis epistemic provenance, SHA-256 causal audit lineage, and revision-fenced SQLite WAL offline sync engine for Kotlin/Android",
+                )
                 url.set("https://github.com/VamsiKrishna-Minnakanti/verisync-kt")
                 licenses {
                     license {
@@ -41,6 +50,11 @@ publishing {
                         id.set("VamsiKrishna-Minnakanti")
                         name.set("Vamsi Krishna Minnakanti")
                     }
+                }
+                scm {
+                    url.set("https://github.com/VamsiKrishna-Minnakanti/verisync-kt")
+                    connection.set("scm:git:git://github.com/VamsiKrishna-Minnakanti/verisync-kt.git")
+                    developerConnection.set("scm:git:ssh://github.com:VamsiKrishna-Minnakanti/verisync-kt.git")
                 }
             }
         }

@@ -1,63 +1,54 @@
 package io.github.vamsikrishna.verisync.sync
 
+import io.github.vamsikrishna.verisync.telemetry.VeriSyncTelemetry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+import kotlin.random.Random
 
 /**
  * Conflict resolution policy during the explicit guest-to-authenticated claim ceremony.
  */
-enum class GuestClaimConflictPolicy {
-    /** Keep the authenticated account's existing record when both partitions contain the same ID. */
+public enum class GuestClaimConflictPolicy {
     KEEP_ACCOUNT_EXISTING,
-
-    /** Overwrite the authenticated account's record with the newly claimed guest record. */
     OVERWRITE_WITH_GUEST,
 }
 
 /**
  * Summary returned after executing [VeriSyncEngine.claimGuestRecordsIntoActiveAccount].
  */
-data class GuestClaimResult(
-    val importedCount: Int,
-    val skippedConflictCount: Int,
+public data class GuestClaimResult(
+    public val importedCount: Int,
+    public val skippedConflictCount: Int,
 )
 
 /**
- * Revision-fenced, owner-isolated offline synchronization engine.
- *
- * Guarantees four deterministic safety invariants:
- * 1. **Stale-ACK Revision Fencing:** An in-flight network acknowledgment for revision `R1`
- *    never dequeues a newer offline edit `R2` written while `R1` was in transit.
- * 2. **Tombstone-Safe Pending-Overlay Merge:** Remote snapshot refreshes never roll back
- *    unacknowledged offline edits or resurrect locally deleted tombstones.
- * 3. **Session-Epoch Account & 401 Fencing:** Switching accounts increments a monotonic
- *    session epoch so late network responses from a prior account are silently discarded;
- *    HTTP 401 responses transition to [SyncStatus.AUTH_EXPIRED] without losing queued mutations.
- * 4. **Explicit Guest-to-Owner Claim Ceremony:** Guest records remain isolated in [OwnerScope.Guest]
- *    until explicitly claimed into an authenticated account, persisting the target account
- *    durably before clearing guest storage.
+ * Revision-fenced, owner-isolated offline synchronization engine with exponential backoff
+ * and poison-pill dead-letter quarantine.
  */
-class VeriSyncEngine<T>(
+public class VeriSyncEngine<T>(
     private val store: PartitionStore<T>,
     private val transport: SyncTransport<T>,
+    private val retryPolicy: RetryBackoffPolicy = RetryBackoffPolicy.IMMEDIATE,
+    private val telemetry: VeriSyncTelemetry? = null,
     private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
     private val revisionGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val jitterRandom: Random = Random.Default,
 ) {
     private val stateMutex = Mutex()
     private var sessionEpoch: Long = 0L
 
     private val _state = MutableStateFlow<PartitionSnapshot<T>>(PartitionSnapshot.empty(OwnerScope.Guest))
-    val state: StateFlow<PartitionSnapshot<T>> = _state.asStateFlow()
+    public val state: StateFlow<PartitionSnapshot<T>> = _state.asStateFlow()
 
     /**
      * Switches the active partition to [owner], incrementing the session epoch so any
      * in-flight network responses from the previous owner are fenced off and discarded.
      */
-    suspend fun switchOwner(owner: OwnerScope): PartitionSnapshot<T> = stateMutex.withLock {
+    public suspend fun switchOwner(owner: OwnerScope): PartitionSnapshot<T> = stateMutex.withLock {
         sessionEpoch += 1L
         val loaded = store.load(owner)
         val normalized = if (owner is OwnerScope.Guest) {
@@ -71,28 +62,40 @@ class VeriSyncEngine<T>(
 
     /**
      * Writes or updates [record] under [recordId] in the active owner's partition and,
-     * if authenticated, queues a fresh revision-fenced [OutboxMutation].
+     * if authenticated, queues a fresh revision-fenced [OutboxMutation] (clearing any prior
+     * dead-letter quarantine for [recordId]).
      */
-    suspend fun upsert(recordId: String, record: T): PartitionSnapshot<T> = stateMutex.withLock {
+    public suspend fun upsert(recordId: String, record: T): PartitionSnapshot<T> = stateMutex.withLock {
         require(recordId.isNotBlank()) { "recordId must not be blank" }
         val current = _state.value
         val nextRecords = LinkedHashMap(current.records).apply { put(recordId, record) }
         val nextOutbox = LinkedHashMap(current.pendingOutbox)
+        val nextDeadLetters = LinkedHashMap(current.deadLetterOutbox)
 
         val owner = current.owner
+        var queuedMutation: OutboxMutation<T>? = null
         if (owner is OwnerScope.Authenticated) {
-            nextOutbox[recordId] = OutboxMutation(
+            queuedMutation = OutboxMutation(
                 recordId = recordId,
                 revision = revisionGenerator(),
                 owner = owner,
                 payload = record,
                 createdAtEpochMs = clockEpochMs(),
             )
+            nextOutbox[recordId] = queuedMutation
+            nextDeadLetters.remove(recordId)
         }
 
-        val updated = current.copy(records = nextRecords, pendingOutbox = nextOutbox)
-        store.save(updated)
+        val updated = current.copy(
+            records = nextRecords,
+            pendingOutbox = nextOutbox,
+            deadLetterOutbox = nextDeadLetters,
+        )
+        store.upsertRecord(updated, recordId, record, queuedMutation)
         _state.value = updated
+        if (queuedMutation != null) {
+            telemetry?.recordOfflineMutationQueued()
+        }
         updated
     }
 
@@ -100,72 +103,93 @@ class VeriSyncEngine<T>(
      * Deletes [recordId] from the active owner's partition and, if authenticated, queues
      * a tombstone (`payload = null`) [OutboxMutation] so remote refreshes cannot resurrect it.
      */
-    suspend fun delete(recordId: String): PartitionSnapshot<T> = stateMutex.withLock {
+    public suspend fun delete(recordId: String): PartitionSnapshot<T> = stateMutex.withLock {
         require(recordId.isNotBlank()) { "recordId must not be blank" }
         val current = _state.value
         val nextRecords = LinkedHashMap(current.records).apply { remove(recordId) }
         val nextOutbox = LinkedHashMap(current.pendingOutbox)
+        val nextDeadLetters = LinkedHashMap(current.deadLetterOutbox)
 
         val owner = current.owner
+        var tombstone: OutboxMutation<T>? = null
         if (owner is OwnerScope.Authenticated) {
-            nextOutbox[recordId] = OutboxMutation(
+            tombstone = OutboxMutation(
                 recordId = recordId,
                 revision = revisionGenerator(),
                 owner = owner,
                 payload = null,
                 createdAtEpochMs = clockEpochMs(),
             )
+            nextOutbox[recordId] = tombstone
+            nextDeadLetters.remove(recordId)
         }
 
-        val updated = current.copy(records = nextRecords, pendingOutbox = nextOutbox)
-        store.save(updated)
+        val updated = current.copy(
+            records = nextRecords,
+            pendingOutbox = nextOutbox,
+            deadLetterOutbox = nextDeadLetters,
+        )
+        store.deleteRecord(updated, recordId, tombstone)
         _state.value = updated
+        if (tombstone != null) {
+            telemetry?.recordOfflineMutationQueued()
+        }
         updated
     }
 
     /**
-     * Flushes all currently queued [OutboxMutation] entries for the active authenticated owner.
+     * Flushes eligible [OutboxMutation] entries for the active authenticated owner.
      *
-     * Network I/O executes **outside** [stateMutex] so offline edits remain non-blocking;
-     * acknowledgments are applied only when both `(owner, sessionEpoch)` and the exact
-     * mutation `revision` still match.
+     * @param ignoreBackoff When `false`, skips mutations whose `nextRetryAtEpochMs` is in the future.
      */
-    suspend fun flushOutbox(): PartitionSnapshot<T> {
+    public suspend fun flushOutbox(ignoreBackoff: Boolean = false): PartitionSnapshot<T> {
+        val now = clockEpochMs()
         val (owner, epoch, mutationsToPush) = stateMutex.withLock {
             val current = _state.value
             val authOwner = current.owner as? OwnerScope.Authenticated ?: return current
             if (current.pendingOutbox.isEmpty()) {
                 val synced = current.copy(syncStatus = SyncStatus.SYNCED)
                 if (synced != current) {
-                    store.save(synced)
+                    store.updateSyncStatus(synced, SyncStatus.SYNCED)
                     _state.value = synced
                 }
                 return synced
             }
+            val eligible = current.pendingOutbox.values.filter {
+                ignoreBackoff || it.nextRetryAtEpochMs <= now
+            }
+            if (eligible.isEmpty()) {
+                return current
+            }
             val syncing = current.copy(syncStatus = SyncStatus.SYNCING)
             _state.value = syncing
-            Triple(authOwner, sessionEpoch, current.pendingOutbox.values.toList())
+            Triple(authOwner, sessionEpoch, eligible)
         }
 
         var authExpired = false
         var hadTransientError = false
 
         for (mutation in mutationsToPush) {
-            // Short-circuit if the active owner or session epoch already changed mid-flush.
             val stillValidEpoch = stateMutex.withLock {
                 sessionEpoch == epoch && _state.value.owner == owner
             }
             if (!stillValidEpoch) {
+                telemetry?.recordCrossAccountResponseDiscarded()
                 return _state.value
             }
 
             when (val result = transport.pushMutation(owner, mutation)) {
                 is PushResult.Acknowledged -> {
+                    var staleFenced = false
+                    var syncedOk = false
+                    var crossAccountDropped = false
                     stateMutex.withLock {
-                        if (sessionEpoch != epoch || _state.value.owner != owner) return@withLock
+                        if (sessionEpoch != epoch || _state.value.owner != owner) {
+                            crossAccountDropped = true
+                            return@withLock
+                        }
                         val current = _state.value
                         val latestQueued = current.pendingOutbox[mutation.recordId]
-                        // Stale-ACK fence: only dequeue if the exact revision is still current.
                         if (latestQueued != null &&
                             latestQueued.revision == mutation.revision &&
                             result.revision == mutation.revision
@@ -174,17 +198,98 @@ class VeriSyncEngine<T>(
                                 remove(mutation.recordId)
                             }
                             val updated = current.copy(pendingOutbox = nextOutbox)
-                            store.save(updated)
+                            store.acknowledgeMutation(updated, mutation.recordId)
                             _state.value = updated
+                            syncedOk = true
+                        } else {
+                            staleFenced = true
                         }
                     }
+                    if (crossAccountDropped) telemetry?.recordCrossAccountResponseDiscarded()
+                    if (staleFenced) telemetry?.recordStaleAckFenced()
+                    if (syncedOk) telemetry?.recordOfflineMutationSynced()
+                }
+                is PushResult.PermanentRejection -> {
+                    var quarantined = false
+                    stateMutex.withLock {
+                        if (sessionEpoch != epoch || _state.value.owner != owner) return@withLock
+                        val current = _state.value
+                        val latestQueued = current.pendingOutbox[mutation.recordId]
+                        if (latestQueued != null && latestQueued.revision == mutation.revision) {
+                            val deadLetter = DeadLetterMutation(
+                                mutation = latestQueued,
+                                httpStatus = result.httpStatus,
+                                reason = result.reason,
+                                quarantinedAtEpochMs = clockEpochMs(),
+                            )
+                            val nextOutbox = LinkedHashMap(current.pendingOutbox).apply {
+                                remove(mutation.recordId)
+                            }
+                            val nextDeadLetters = LinkedHashMap(current.deadLetterOutbox).apply {
+                                put(mutation.recordId, deadLetter)
+                            }
+                            val updated = current.copy(
+                                pendingOutbox = nextOutbox,
+                                deadLetterOutbox = nextDeadLetters,
+                            )
+                            store.quarantineDeadLetter(updated, deadLetter)
+                            _state.value = updated
+                            quarantined = true
+                        }
+                    }
+                    if (quarantined) telemetry?.recordDeadLetterQuarantined()
                 }
                 is PushResult.Unauthorized -> {
                     authExpired = true
+                    telemetry?.recordAuthExpiredPreserved()
                     break
                 }
                 is PushResult.TransientFailure -> {
                     hadTransientError = true
+                    var quarantinedByAttempts = false
+                    stateMutex.withLock {
+                        if (sessionEpoch != epoch || _state.value.owner != owner) return@withLock
+                        val current = _state.value
+                        val latestQueued = current.pendingOutbox[mutation.recordId]
+                        if (latestQueued != null && latestQueued.revision == mutation.revision) {
+                            val nextAttempt = latestQueued.attemptCount + 1
+                            val ts = clockEpochMs()
+                            if (nextAttempt >= retryPolicy.maxTransientAttempts) {
+                                val deadLetter = DeadLetterMutation(
+                                    mutation = latestQueued.copy(attemptCount = nextAttempt),
+                                    httpStatus = 503,
+                                    reason = "Exceeded maxTransientAttempts (${retryPolicy.maxTransientAttempts}): ${result.reason}",
+                                    quarantinedAtEpochMs = ts,
+                                )
+                                val nextOutbox = LinkedHashMap(current.pendingOutbox).apply {
+                                    remove(mutation.recordId)
+                                }
+                                val nextDeadLetters = LinkedHashMap(current.deadLetterOutbox).apply {
+                                    put(mutation.recordId, deadLetter)
+                                }
+                                val updated = current.copy(
+                                    pendingOutbox = nextOutbox,
+                                    deadLetterOutbox = nextDeadLetters,
+                                )
+                                store.quarantineDeadLetter(updated, deadLetter)
+                                _state.value = updated
+                                quarantinedByAttempts = true
+                            } else {
+                                val delayMs = retryPolicy.computeDelayMs(nextAttempt, jitterRandom)
+                                val backedOff = latestQueued.copy(
+                                    attemptCount = nextAttempt,
+                                    nextRetryAtEpochMs = ts + delayMs,
+                                )
+                                val nextOutbox = LinkedHashMap(current.pendingOutbox).apply {
+                                    put(mutation.recordId, backedOff)
+                                }
+                                val updated = current.copy(pendingOutbox = nextOutbox)
+                                store.updateOutboxMutation(updated, backedOff)
+                                _state.value = updated
+                            }
+                        }
+                    }
+                    if (quarantinedByAttempts) telemetry?.recordDeadLetterQuarantined()
                 }
             }
         }
@@ -198,21 +303,43 @@ class VeriSyncEngine<T>(
                 authExpired -> SyncStatus.AUTH_EXPIRED
                 hadTransientError -> SyncStatus.ERROR
                 current.pendingOutbox.isEmpty() -> SyncStatus.SYNCED
-                else -> SyncStatus.SYNCING // Newer mutations arrived while earlier ones flushed.
+                else -> SyncStatus.SYNCING
             }
             val updated = current.copy(syncStatus = finalStatus)
-            store.save(updated)
+            store.updateSyncStatus(updated, finalStatus)
             _state.value = updated
             updated
         }
     }
 
     /**
-     * Fetches the authoritative remote snapshot for the active authenticated owner and merges it
-     * using a **tombstone-safe pending overlay**: unacknowledged local edits and deletes always
-     * take precedence over older server state.
+     * Requeues a previously quarantined [DeadLetterMutation] with a fresh revision token
+     * (e.g., after a user fixes a validation error or a backend schema rolls out).
      */
-    suspend fun refreshFromRemote(): PartitionSnapshot<T> {
+    public suspend fun requeueDeadLetter(recordId: String): Boolean = stateMutex.withLock {
+        val current = _state.value
+        val authOwner = current.owner as? OwnerScope.Authenticated ?: return@withLock false
+        val deadLetter = current.deadLetterOutbox[recordId] ?: return@withLock false
+        val refreshed = deadLetter.mutation.copy(
+            revision = revisionGenerator(),
+            owner = authOwner,
+            attemptCount = 0,
+            nextRetryAtEpochMs = 0L,
+            createdAtEpochMs = clockEpochMs(),
+        )
+        val nextOutbox = LinkedHashMap(current.pendingOutbox).apply { put(recordId, refreshed) }
+        val nextDeadLetters = LinkedHashMap(current.deadLetterOutbox).apply { remove(recordId) }
+        val updated = current.copy(pendingOutbox = nextOutbox, deadLetterOutbox = nextDeadLetters)
+        store.save(updated)
+        _state.value = updated
+        true
+    }
+
+    /**
+     * Fetches the authoritative remote snapshot for the active authenticated owner and merges it
+     * using a **tombstone-safe pending overlay**.
+     */
+    public suspend fun refreshFromRemote(): PartitionSnapshot<T> {
         val (owner, epoch) = stateMutex.withLock {
             val current = _state.value
             val authOwner = current.owner as? OwnerScope.Authenticated ?: return current
@@ -222,9 +349,11 @@ class VeriSyncEngine<T>(
 
         val fetchResult = transport.fetchRemoteSnapshot(owner)
 
-        return stateMutex.withLock {
-            // Session-epoch fence: discard late responses if user switched accounts mid-flight.
+        var crossAccountDropped = false
+        var authExpired = false
+        val resultSnapshot = stateMutex.withLock {
             if (sessionEpoch != epoch || _state.value.owner != owner) {
+                crossAccountDropped = true
                 return@withLock _state.value
             }
 
@@ -242,7 +371,10 @@ class VeriSyncEngine<T>(
                     val status = if (current.pendingOutbox.isEmpty()) SyncStatus.SYNCED else SyncStatus.SYNCING
                     current.copy(records = merged, syncStatus = status)
                 }
-                is FetchResult.Unauthorized -> current.copy(syncStatus = SyncStatus.AUTH_EXPIRED)
+                is FetchResult.Unauthorized -> {
+                    authExpired = true
+                    current.copy(syncStatus = SyncStatus.AUTH_EXPIRED)
+                }
                 is FetchResult.TransientFailure -> current.copy(syncStatus = SyncStatus.ERROR)
             }
 
@@ -250,16 +382,17 @@ class VeriSyncEngine<T>(
             _state.value = updated
             updated
         }
+        if (crossAccountDropped) telemetry?.recordCrossAccountResponseDiscarded()
+        if (authExpired) telemetry?.recordAuthExpiredPreserved()
+        return resultSnapshot
     }
 
     /**
      * Explicitly imports records stored in [OwnerScope.Guest] into the currently active
-     * [OwnerScope.Authenticated] partition, queuing each imported record in the outbox.
-     *
-     * Persists the authenticated partition **before** clearing guest storage so a crash
-     * mid-claim can never lose user records.
+     * [OwnerScope.Authenticated] partition, persisting the authenticated account BEFORE
+     * clearing guest storage.
      */
-    suspend fun claimGuestRecordsIntoActiveAccount(
+    public suspend fun claimGuestRecordsIntoActiveAccount(
         conflictPolicy: GuestClaimConflictPolicy = GuestClaimConflictPolicy.KEEP_ACCOUNT_EXISTING,
     ): GuestClaimResult = stateMutex.withLock {
         val current = _state.value
@@ -294,7 +427,6 @@ class VeriSyncEngine<T>(
         }
 
         val updatedAccount = current.copy(records = nextRecords, pendingOutbox = nextOutbox)
-        // Durable commit order: persist authenticated account FIRST, clear Guest SECOND.
         store.save(updatedAccount)
         store.clear(OwnerScope.Guest)
         _state.value = updatedAccount

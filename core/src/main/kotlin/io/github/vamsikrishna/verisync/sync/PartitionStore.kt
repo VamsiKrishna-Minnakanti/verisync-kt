@@ -11,18 +11,60 @@ import java.nio.file.StandardCopyOption
 /**
  * Pluggable durable persistence contract for isolated [OwnerScope] partitions.
  *
- * Implement with Android Room, SQLDelight, EncryptedFile, or [AtomicFilePartitionStore].
+ * Implementations may override the row-level atomic helpers ([upsertRecord], [deleteRecord],
+ * [acknowledgeMutation], [updateOutboxMutation], [quarantineDeadLetter], [updateSyncStatus])
+ * to achieve `O(1)` incremental disk commits (as implemented by [SqliteWalPartitionStore]),
+ * while simpler backends only need [load], [save], and [clear].
  */
-interface PartitionStore<T> {
-    suspend fun load(owner: OwnerScope): PartitionSnapshot<T>
-    suspend fun save(snapshot: PartitionSnapshot<T>)
-    suspend fun clear(owner: OwnerScope)
+public interface PartitionStore<T> {
+    public suspend fun load(owner: OwnerScope): PartitionSnapshot<T>
+    public suspend fun save(snapshot: PartitionSnapshot<T>)
+    public suspend fun clear(owner: OwnerScope)
+
+    /** Atomically persists a single record upsert and its optional outbox mutation. */
+    public suspend fun upsertRecord(
+        updatedSnapshot: PartitionSnapshot<T>,
+        recordId: String,
+        record: T,
+        mutation: OutboxMutation<T>?,
+    ): Unit = save(updatedSnapshot)
+
+    /** Atomically persists a single record deletion and its optional tombstone mutation. */
+    public suspend fun deleteRecord(
+        updatedSnapshot: PartitionSnapshot<T>,
+        recordId: String,
+        tombstone: OutboxMutation<T>?,
+    ): Unit = save(updatedSnapshot)
+
+    /** Atomically dequeues an acknowledged outbox mutation. */
+    public suspend fun acknowledgeMutation(
+        updatedSnapshot: PartitionSnapshot<T>,
+        recordId: String,
+    ): Unit = save(updatedSnapshot)
+
+    /** Atomically updates retry backoff metadata on an existing outbox mutation. */
+    public suspend fun updateOutboxMutation(
+        updatedSnapshot: PartitionSnapshot<T>,
+        mutation: OutboxMutation<T>,
+    ): Unit = save(updatedSnapshot)
+
+    /** Atomically moves a permanently rejected mutation from outbox into dead-letter quarantine. */
+    public suspend fun quarantineDeadLetter(
+        updatedSnapshot: PartitionSnapshot<T>,
+        deadLetter: DeadLetterMutation<T>,
+    ): Unit = save(updatedSnapshot)
+
+    /** Updates only the partition's [SyncStatus] metadata. */
+    public suspend fun updateSyncStatus(
+        updatedSnapshot: PartitionSnapshot<T>,
+        status: SyncStatus,
+    ): Unit = save(updatedSnapshot)
 }
 
 /**
  * Thread-safe in-memory [PartitionStore] for deterministic unit and chaos testing.
  */
-class InMemoryPartitionStore<T> : PartitionStore<T> {
+public class InMemoryPartitionStore<T> : PartitionStore<T> {
     private val mutex = Mutex()
     private val partitions = LinkedHashMap<String, PartitionSnapshot<T>>()
 
@@ -44,12 +86,12 @@ class InMemoryPartitionStore<T> : PartitionStore<T> {
 }
 
 /**
- * Crash-safe, per-owner file-backed [PartitionStore] using atomic temp-file replacement.
+ * Crash-safe, per-owner JSON file [PartitionStore] using atomic temp-file replacement.
  *
- * Each [OwnerScope] writes to its own isolated JSON file (`<partitionKey>.json`), preventing
- * partial writes on process death and isolating guest data from authenticated accounts.
+ * Suitable for small partitions (`O(N)` full-file serialization per write). For large
+ * mobile datasets (hundreds to thousands of records), prefer [SqliteWalPartitionStore].
  */
-class AtomicFilePartitionStore<T>(
+public class AtomicFilePartitionStore<T>(
     private val directory: Path,
     payloadSerializer: KSerializer<T>,
     private val json: Json = Json {

@@ -2,17 +2,16 @@
 
 All notable changes to `verisync-kt` are documented in this file.
 
+## [0.2.0] - 2026-12-22
+
+### Added
+- **SQLite WAL `O(1)` Storage (`SqliteWalPartitionStore`)**: Row-level ACID `BEGIN IMMEDIATE ... COMMIT` transactions pairing records, outbox mutations, and dead-letter entries in SQLite WAL mode — **4.87× faster p50 (`181 µs`) and 4.33× faster p99 (`406 µs`)** than `O(N)` full-file JSON snapshots at 500 records.
+- **Poison-Pill Dead-Letter Quarantine & Exponential Backoff (`DeadLetterMutation`, `PushResult.PermanentRejection`, `RetryBackoffPolicy`)**: Quarantines non-retryable `4xx` server rejections into `deadLetterOutbox` to prevent head-of-line queue blocking, with `requeueDeadLetter()` and bounded jittered backoff for transient failures.
+- **Tamper-Evident SHA-256 Causal Audit Chain (`EpistemicAuditChain`)**: Zero-dependency hash-chained lineage tracking every `AiEstimated -> UserAdjusted -> ReferenceVerified -> ExportEvaluated` transition with `O(N)` offline `verifyIntegrity()`.
+- **4-Macro Uncertainty & Health Connect DTO (`:health-adapter`)**: Compounded `[lower, expected, upper]` interval propagation across `kcal`, `protein`, `carbs`, and `fat`, dynamic AI confidence-margin calibration, and gated `HealthConnectNutritionPayload` (`clientRecordId` + monotonic `clientRecordVersion`).
+- **Library Quality & Academic Citation Gates**: Compiler-enforced `kotlin { explicitApi() }`, `sourcesJar` + `javadocJar` publications, a **1,000-step randomized stateful SQLite WAL property fuzzer (`VeriSyncPropertyFuzzTest`)**, `docs/ARCHITECTURE.md`, and `CITATION.cff` (ORCID-linked).
+
 ## [0.1.0] - 2026-12-21
 
 ### Added
-- **`:core` (`io.github.vamsikrishna.verisync:verisync-core:0.1.0`)**
-  - Multi-axis epistemic provenance lattice (`ProvenanceAxis`, `VerificationState`, `UncertaintyInterval`, `EpistemicLattice`, `EpistemicRecord`) preventing confirmation conflation across orthogonal AI-estimated dimensions.
-  - Deterministic clinical & AI-coaching safety gate (`ExportSafetyGate`, `ExportPolicy.CLINICAL_HEALTH_STORE`, `ExportPolicy.AI_COACH_RECOMMENDATION`).
-  - Revision-fenced, owner-isolated offline synchronization engine (`OwnerScope`, `OutboxMutation`, `PartitionStore`, `InMemoryPartitionStore`, `AtomicFilePartitionStore`, `SyncTransport`, `VeriSyncEngine`) with stale-ACK fencing, tombstone-safe pending-overlay merges, mid-flight account-switch / `401` epoch fencing, and atomic guest-to-account claim ceremony.
-  - Zero-PII aggregate telemetry recorder (`VeriSyncTelemetry`, `TelemetrySnapshot`).
-- **`:health-adapter` (`io.github.vamsikrishna.verisync:verisync-health-adapter:0.1.0`)**
-  - Nutrition & Health Connect / HealthKit export adapter (`MealRecord`, `MealPlateItem`, `MealEpistemicAdapter`) compounding portion × density × oil uncertainty intervals and tracking exact user calorie-correction deltas.
-- **`:benchmarks`**
-  - Reproducible 10,000-cycle deterministic chaos & latency benchmark harness (`BenchmarkRunnerKt`, `NaiveClientBaseline`) with published JSON and Markdown reports.
-- **Packaging & CI**
-  - Apache 2.0 `LICENSE`, `maven-publish` configuration for `:core` and `:health-adapter`, and GitHub Actions CI (`.github/workflows/ci.yml`).
+- Initial release of `:core` (`ProvenanceAxis`, `VerificationState`, `UncertaintyInterval`, `EpistemicLattice`, `EpistemicRecord`, `ExportSafetyGate`, `VeriSyncEngine`, `AtomicFilePartitionStore`, `VeriSyncTelemetry`), `:health-adapter`, and `:benchmarks`.

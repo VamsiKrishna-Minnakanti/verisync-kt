@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
  * [QUANTITY] must never silently mark an LLM-guessed [REFERENCE_DENSITY] as verified clinical data).
  */
 @Serializable
-enum class ProvenanceAxis {
+public enum class ProvenanceAxis {
     /** Physical amount or count (e.g., portion grams, dosage count, fluid volume). */
     QUANTITY,
 

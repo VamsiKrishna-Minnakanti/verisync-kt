@@ -6,6 +6,12 @@ plugins {
 
 kotlin {
     jvmToolchain(17)
+    explicitApi()
+}
+
+java {
+    withSourcesJar()
+    withJavadocJar()
 }
 
 dependencies {
@@ -29,7 +35,9 @@ publishing {
             artifactId = "verisync-health-adapter"
             pom {
                 name.set("VeriSync Health Adapter")
-                description.set("Nutrition & Health Connect epistemic provenance adapter for VeriSync")
+                description.set(
+                    "4-macro epistemic provenance, SHA-256 lineage, and Android Health Connect NutritionRecord adapter for VeriSync",
+                )
                 url.set("https://github.com/VamsiKrishna-Minnakanti/verisync-kt")
                 licenses {
                     license {
@@ -42,6 +50,11 @@ publishing {
                         id.set("VamsiKrishna-Minnakanti")
                         name.set("Vamsi Krishna Minnakanti")
                     }
+                }
+                scm {
+                    url.set("https://github.com/VamsiKrishna-Minnakanti/verisync-kt")
+                    connection.set("scm:git:git://github.com/VamsiKrishna-Minnakanti/verisync-kt.git")
+                    developerConnection.set("scm:git:ssh://github.com:VamsiKrishna-Minnakanti/verisync-kt.git")
                 }
             }
         }

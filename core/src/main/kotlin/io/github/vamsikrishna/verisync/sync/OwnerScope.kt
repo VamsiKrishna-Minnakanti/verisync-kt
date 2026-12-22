@@ -5,26 +5,23 @@ import kotlinx.serialization.Serializable
 
 /**
  * Strongly-typed storage and synchronization partition owner.
- *
- * Separating [Guest] from [Authenticated] prevents implicit null-user bugs and ensures
- * guest health/commerce records are never silently merged into an authenticated account.
  */
 @Serializable
-sealed interface OwnerScope {
+public sealed interface OwnerScope {
 
-    /** Deterministic storage partition key (safe for file names and database prefixes). */
-    val partitionKey: String
+    /** Deterministic storage partition key (safe for file names and database columns). */
+    public val partitionKey: String
 
     @Serializable
     @SerialName("guest")
-    data object Guest : OwnerScope {
+    public data object Guest : OwnerScope {
         override val partitionKey: String = "guest"
     }
 
     @Serializable
     @SerialName("authenticated")
-    data class Authenticated(
-        val accountId: String,
+    public data class Authenticated(
+        public val accountId: String,
     ) : OwnerScope {
         init {
             require(accountId.isNotBlank()) { "accountId must not be blank" }

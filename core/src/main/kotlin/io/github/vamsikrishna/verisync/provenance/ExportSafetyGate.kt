@@ -8,10 +8,10 @@ import kotlinx.serialization.Serializable
  * clinical FHIR exports, or an autonomous AI coaching engine).
  */
 @Serializable
-data class ExportPolicy(
-    val maxAllowedRelativeUncertainty: Double,
-    val blockedAiAxes: Set<ProvenanceAxis>,
-    val allowUnverifiedWithMetadataTag: Boolean = false,
+public data class ExportPolicy(
+    public val maxAllowedRelativeUncertainty: Double,
+    public val blockedAiAxes: Set<ProvenanceAxis>,
+    public val allowUnverifiedWithMetadataTag: Boolean = false,
 ) {
     init {
         require(maxAllowedRelativeUncertainty.isFinite() && maxAllowedRelativeUncertainty >= 0.0) {
@@ -19,13 +19,13 @@ data class ExportPolicy(
         }
     }
 
-    companion object {
+    public companion object {
         /**
          * Strict clinical/OS health-store policy (Android Health Connect / Apple HealthKit):
          * blocks unconfirmed AI estimates on quantity, reference density, or clinical metrics,
          * and caps aggregate relative uncertainty at 10%.
          */
-        val CLINICAL_HEALTH_STORE: ExportPolicy = ExportPolicy(
+        public val CLINICAL_HEALTH_STORE: ExportPolicy = ExportPolicy(
             maxAllowedRelativeUncertainty = 0.10,
             blockedAiAxes = setOf(
                 ProvenanceAxis.QUANTITY,
@@ -39,7 +39,7 @@ data class ExportPolicy(
          * Policy for AI coaching nudges: permits explicitly tagged uncertain records up to 15%
          * relative uncertainty on non-blocked axes, while quarantining high-uncertainty guesses.
          */
-        val AI_COACH_RECOMMENDATION: ExportPolicy = ExportPolicy(
+        public val AI_COACH_RECOMMENDATION: ExportPolicy = ExportPolicy(
             maxAllowedRelativeUncertainty = 0.15,
             blockedAiAxes = setOf(ProvenanceAxis.CLINICAL_METRIC),
             allowUnverifiedWithMetadataTag = true,
@@ -48,31 +48,31 @@ data class ExportPolicy(
 }
 
 @Serializable
-enum class QuarantineReason {
+public enum class QuarantineReason {
     BLOCKED_UNVERIFIED_AI_AXIS,
     UNCERTAINTY_THRESHOLD_EXCEEDED,
     UNVERIFIED_TAGGING_DISALLOWED,
 }
 
 @Serializable
-sealed interface ExportDecision {
+public sealed interface ExportDecision {
     /** Record satisfies all verification and uncertainty constraints for direct export. */
     @Serializable
-    data object AllowVerified : ExportDecision
+    public data object AllowVerified : ExportDecision
 
     /** Record may be exported only if downstream sink attaches explicit uncertainty metadata. */
     @Serializable
-    data class AllowWithUncertaintyTag(
-        val unverifiedAxes: Set<ProvenanceAxis>,
-        val relativeUncertainty: Double,
+    public data class AllowWithUncertaintyTag(
+        public val unverifiedAxes: Set<ProvenanceAxis>,
+        public val relativeUncertainty: Double,
     ) : ExportDecision
 
     /** Export must be blocked until the user or an authoritative reference resolves the flagged axes. */
     @Serializable
-    data class Quarantine(
-        val reasons: List<QuarantineReason>,
-        val unverifiedAxes: Set<ProvenanceAxis>,
-        val relativeUncertainty: Double,
+    public data class Quarantine(
+        public val reasons: List<QuarantineReason>,
+        public val unverifiedAxes: Set<ProvenanceAxis>,
+        public val relativeUncertainty: Double,
     ) : ExportDecision
 }
 
@@ -80,9 +80,9 @@ sealed interface ExportDecision {
  * Deterministic safety gate preventing unverified AI hallucinations from contaminating
  * downstream health stores or automated decision engines.
  */
-object ExportSafetyGate {
+public object ExportSafetyGate {
 
-    fun <T> evaluate(
+    public fun <T> evaluate(
         record: EpistemicRecord<T>,
         aggregateInterval: UncertaintyInterval,
         policy: ExportPolicy,

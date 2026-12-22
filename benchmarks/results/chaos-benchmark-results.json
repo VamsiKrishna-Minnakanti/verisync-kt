@@ -1,5 +1,5 @@
 {
-    "generatedAtUtc": "2026-12-22T02:55:49.352406Z",
+    "generatedAtUtc": "2026-12-22T20:59:18.526935Z",
     "seed": 20261221,
     "javaVersion": "17.0.12",
     "osName": "Mac OS X",
@@ -43,20 +43,32 @@
         {
             "operation": "Epistemic confirmAxis + Interval + ExportSafetyGate",
             "samples": 10000,
-            "p50Micros": 1.21,
-            "p99Micros": 3.25
+            "p50Micros": 1.12,
+            "p99Micros": 2.79
         },
         {
-            "operation": "VeriSyncEngine.upsert (InMemoryPartitionStore)",
-            "samples": 10000,
-            "p50Micros": 25.92,
-            "p99Micros": 94.04
+            "operation": "EpistemicAuditChain.appendTransition (SHA-256)",
+            "samples": 1000,
+            "p50Micros": 68.38,
+            "p99Micros": 729.25
         },
         {
-            "operation": "VeriSyncEngine.upsert (AtomicFilePartitionStore durable disk)",
-            "samples": 500,
-            "p50Micros": 272.75,
-            "p99Micros": 907.88
+            "operation": "EpistemicAuditChain.verifyIntegrity (1,000 SHA-256 entries)",
+            "samples": 20,
+            "p50Micros": 26552.33,
+            "p99Micros": 112242.88
+        },
+        {
+            "operation": "Upsert @ 500 records — AtomicFilePartitionStore O(N) JSON",
+            "samples": 100,
+            "p50Micros": 882.21,
+            "p99Micros": 1755.58
+        },
+        {
+            "operation": "Upsert @ 500 records — SqliteWalPartitionStore O(1) WAL",
+            "samples": 100,
+            "p50Micros": 181.08,
+            "p99Micros": 405.67
         }
     ]
 }

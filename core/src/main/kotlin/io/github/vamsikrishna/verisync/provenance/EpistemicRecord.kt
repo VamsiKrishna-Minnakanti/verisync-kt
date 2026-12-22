@@ -9,10 +9,10 @@ import kotlinx.serialization.Serializable
  * verification states of all other axes, eliminating silent confirmation conflation.
  */
 @Serializable
-data class EpistemicRecord<T>(
-    val id: String,
-    val payload: T,
-    val axes: Map<ProvenanceAxis, VerificationState>,
+public data class EpistemicRecord<T>(
+    public val id: String,
+    public val payload: T,
+    public val axes: Map<ProvenanceAxis, VerificationState>,
 ) {
     init {
         require(id.isNotBlank()) { "Record id must not be blank" }
@@ -20,15 +20,15 @@ data class EpistemicRecord<T>(
     }
 
     /** Set of all axes that remain unconfirmed AI estimates. */
-    val unverifiedAiAxes: Set<ProvenanceAxis>
+    public val unverifiedAiAxes: Set<ProvenanceAxis>
         get() = axes.filterValues { it.isUnverifiedAi }.keys
 
     /** True only when every tracked axis is either user-adjusted or reference-verified. */
-    val isFullyVerified: Boolean
+    public val isFullyVerified: Boolean
         get() = unverifiedAiAxes.isEmpty()
 
     /** Conservative worst-case verification state across all tracked axes. */
-    val worstCaseState: VerificationState
+    public val worstCaseState: VerificationState
         get() = EpistemicLattice.joinAll(axes.values)
             ?: error("EpistemicRecord axes cannot be empty")
 
@@ -36,7 +36,7 @@ data class EpistemicRecord<T>(
      * Returns a copy of this record with ONLY [axis] updated to [newState] (and optionally
      * an updated [newPayload]). All other provenance axes remain untouched.
      */
-    fun updateAxis(
+    public fun updateAxis(
         axis: ProvenanceAxis,
         newState: VerificationState,
         newPayload: T = payload,
@@ -50,7 +50,7 @@ data class EpistemicRecord<T>(
      * Convenience helper for recording an explicit user confirmation on a single [axis].
      * Other AI-estimated axes remain flagged as [VerificationState.AiEstimated].
      */
-    fun confirmAxisByUser(
+    public fun confirmAxisByUser(
         axis: ProvenanceAxis,
         confirmedAtEpochMs: Long,
         newPayload: T = payload,

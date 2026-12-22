@@ -1,5 +1,7 @@
 package io.github.vamsikrishna.verisync.benchmarks
 
+import io.github.vamsikrishna.verisync.provenance.AuditVerificationResult
+import io.github.vamsikrishna.verisync.provenance.EpistemicAuditChain
 import io.github.vamsikrishna.verisync.provenance.EpistemicRecord
 import io.github.vamsikrishna.verisync.provenance.ExportDecision
 import io.github.vamsikrishna.verisync.provenance.ExportPolicy
@@ -13,6 +15,7 @@ import io.github.vamsikrishna.verisync.sync.InMemoryPartitionStore
 import io.github.vamsikrishna.verisync.sync.OutboxMutation
 import io.github.vamsikrishna.verisync.sync.OwnerScope
 import io.github.vamsikrishna.verisync.sync.PushResult
+import io.github.vamsikrishna.verisync.sync.SqliteWalPartitionStore
 import io.github.vamsikrishna.verisync.sync.SyncTransport
 import io.github.vamsikrishna.verisync.sync.VeriSyncEngine
 import kotlinx.coroutines.CompletableDeferred
@@ -75,11 +78,7 @@ fun main() = runBlocking {
 
     val scenarios = mutableListOf<ScenarioResult>()
 
-    // -------------------------------------------------------------------------
     // Scenario 1: Stale-ACK Race (2,500 cycles)
-    // R1 starts flushing; user edits R2 mid-flight; R1 ACK returns.
-    // Failure = R2 silently dropped from pending outbox before reaching server.
-    // -------------------------------------------------------------------------
     run {
         val cycles = 2_500
         var baselineDrops = 0
@@ -87,16 +86,13 @@ fun main() = runBlocking {
 
         for (i in 0 until cycles) {
             val id = "meal-$i"
-            // Naive baseline
             val naive = NaiveClientBaseline()
             naive.switchOwner(userA)
             naive.upsert(id, "v1")
-            // R1 in flight -> user writes v2 -> R1 ACK returns
             naive.upsert(id, "v2")
             naive.onPushAcknowledged(id)
             if (!naive.pending.containsKey(id)) baselineDrops++
 
-            // VeriSync
             val r1Started = CompletableDeferred<Unit>()
             val allowR1 = CompletableDeferred<Unit>()
             val revCounter = AtomicInteger(0)
@@ -142,9 +138,7 @@ fun main() = runBlocking {
         )
     }
 
-    // -------------------------------------------------------------------------
     // Scenario 2: Stale Background Refresh Rollback & Tombstone Resurrection (2,500 cycles)
-    // -------------------------------------------------------------------------
     run {
         val cycles = 2_500
         var baselineCorruptions = 0
@@ -155,7 +149,6 @@ fun main() = runBlocking {
             val id = "rec-$i"
             val staleServer = mapOf(id to "stale-server-v0")
 
-            // Naive baseline
             val naive = NaiveClientBaseline()
             naive.switchOwner(userA)
             if (isDelete) naive.delete(id) else naive.upsert(id, "local-v1")
@@ -163,7 +156,6 @@ fun main() = runBlocking {
             val naiveBroken = if (isDelete) naive.records.containsKey(id) else naive.records[id] != "local-v1"
             if (naiveBroken) baselineCorruptions++
 
-            // VeriSync
             val revCounter = AtomicInteger(0)
             val engine = VeriSyncEngine(
                 store = InMemoryPartitionStore<String>(),
@@ -196,9 +188,7 @@ fun main() = runBlocking {
         )
     }
 
-    // -------------------------------------------------------------------------
     // Scenario 3: Mid-Flight Account Switch Cross-Account PHI Leak (2,000 cycles)
-    // -------------------------------------------------------------------------
     run {
         val cycles = 2_000
         var baselineLeaks = 0
@@ -208,14 +198,12 @@ fun main() = runBlocking {
             val secretId = "phi-userA-$i"
             val userARemote = mapOf(secretId to "Private Health Record A")
 
-            // Naive baseline
             val naive = NaiveClientBaseline()
             naive.switchOwner(userA)
             naive.switchOwner(userB)
             naive.onRemoteSnapshotArrived(userARemote)
             if (naive.records.containsKey(secretId)) baselineLeaks++
 
-            // VeriSync
             val fetchStarted = CompletableDeferred<Unit>()
             val allowFetch = CompletableDeferred<Unit>()
             val engine = VeriSyncEngine(
@@ -256,9 +244,7 @@ fun main() = runBlocking {
         )
     }
 
-    // -------------------------------------------------------------------------
     // Scenario 4: AI Confirmation Conflation / Clinical Export Laundering (3,000 cycles)
-    // -------------------------------------------------------------------------
     run {
         val cycles = 3_000
         var baselineLaundered = 0
@@ -269,11 +255,9 @@ fun main() = runBlocking {
             val kcalPer100 = 120.0 + rng.nextDouble(0.0, 300.0)
             val densityMargin = 0.15 + rng.nextDouble(0.0, 0.20)
 
-            // Naive baseline: confirming portion grams sets verified = true -> exports unverified LLM kcal!
             val naiveRecord = NaiveAiMealRecord("meal-$i", grams * kcalPer100 / 100.0).confirmPortionGrams()
             if (naiveRecord.allowClinicalExport()) baselineLaundered++
 
-            // VeriSync: confirming QUANTITY preserves REFERENCE_DENSITY as AiEstimated -> quarantined!
             val epistemic = EpistemicRecord(
                 id = "meal-$i",
                 payload = grams * kcalPer100 / 100.0,
@@ -302,11 +286,17 @@ fun main() = runBlocking {
     }
 
     // -------------------------------------------------------------------------
-    // Hot-Path Latency Micro-Benchmarks
+    // Hot-Path Latency & Storage Scaling Micro-Benchmarks
     // -------------------------------------------------------------------------
     val latencies = mutableListOf<LatencyStats>()
+    val noopTransport = object : SyncTransport<String> {
+        override suspend fun pushMutation(owner: OwnerScope.Authenticated, mutation: OutboxMutation<String>) =
+            PushResult.Acknowledged(mutation.revision)
+        override suspend fun fetchRemoteSnapshot(owner: OwnerScope.Authenticated) =
+            FetchResult.Success(emptyMap<String, String>())
+    }
 
-    // 1. Epistemic confirmAxis + UncertaintyInterval + ExportSafetyGate (10,000 samples)
+    // 1. Epistemic confirmAxis + Interval + ExportSafetyGate (10,000 samples)
     run {
         val samples = 10_000
         val times = LongArray(samples)
@@ -319,7 +309,6 @@ fun main() = runBlocking {
                 ProvenanceAxis.LATENT_MODIFIER to VerificationState.AiEstimated("llm-v1", 0.65, 0.30),
             ),
         )
-        // Warmup
         repeat(1_000) {
             val r = baseRecord.confirmAxisByUser(ProvenanceAxis.QUANTITY, 1_700_000_000L)
             val iv = UncertaintyInterval.exact(200.0)
@@ -345,68 +334,93 @@ fun main() = runBlocking {
         )
     }
 
-    // 2. VeriSyncEngine.upsert (InMemoryPartitionStore, 10,000 samples)
+    // 2. SHA-256 EpistemicAuditChain append + offline 1,000-entry verify
     run {
-        val samples = 10_000
+        val samples = 1_000
         val times = LongArray(samples)
-        val engine = VeriSyncEngine(
-            store = InMemoryPartitionStore<String>(),
-            transport = object : SyncTransport<String> {
-                override suspend fun pushMutation(owner: OwnerScope.Authenticated, mutation: OutboxMutation<String>) =
-                    PushResult.Acknowledged(mutation.revision)
-                override suspend fun fetchRemoteSnapshot(owner: OwnerScope.Authenticated) =
-                    FetchResult.Success(emptyMap<String, String>())
-            },
-            clockEpochMs = { 1_700_000_000L },
-        )
-        engine.switchOwner(userA)
-        repeat(500) { engine.upsert("warm-$it", "payload") }
+        val chain = EpistemicAuditChain()
+        val ai = VerificationState.AiEstimated("vision-v1", 0.80, 0.20)
+        val user = VerificationState.UserAdjusted(1_700_000_000L)
         for (i in 0 until samples) {
-            val key = "k-${i % 100}"
             val start = System.nanoTime()
-            engine.upsert(key, "payload-$i")
+            chain.appendTransition("meal-$i", ProvenanceAxis.QUANTITY, ai, user, 1_700_000_000L + i)
             times[i] = System.nanoTime() - start
         }
         times.sort()
         latencies += LatencyStats(
-            operation = "VeriSyncEngine.upsert (InMemoryPartitionStore)",
+            operation = "EpistemicAuditChain.appendTransition (SHA-256)",
             samples = samples,
             p50Micros = round2(percentileMicros(times, 0.50)),
             p99Micros = round2(percentileMicros(times, 0.99)),
         )
+
+        val verifySamples = 20
+        val verifyTimes = LongArray(verifySamples)
+        repeat(5) { check(chain.verifyIntegrity() is AuditVerificationResult.Valid) }
+        for (i in 0 until verifySamples) {
+            val start = System.nanoTime()
+            val res = chain.verifyIntegrity()
+            verifyTimes[i] = System.nanoTime() - start
+            check(res is AuditVerificationResult.Valid)
+        }
+        verifyTimes.sort()
+        latencies += LatencyStats(
+            operation = "EpistemicAuditChain.verifyIntegrity (1,000 SHA-256 entries)",
+            samples = verifySamples,
+            p50Micros = round2(percentileMicros(verifyTimes, 0.50)),
+            p99Micros = round2(percentileMicros(verifyTimes, 0.99)),
+        )
     }
 
-    // 3. VeriSyncEngine.upsert (AtomicFilePartitionStore disk commit, 500 samples)
+    // 3. Scaling Benchmark at N = 500 Records: Full-File JSON O(N) vs. SQLite WAL O(1)
     run {
-        val samples = 500
-        val times = LongArray(samples)
-        val tempDir = Files.createTempDirectory("verisync-bench-disk")
+        val preloadCount = 500
+        val samples = 100
+        val tempDir = Files.createTempDirectory("verisync-bench-scale")
         try {
-            val engine = VeriSyncEngine(
-                store = AtomicFilePartitionStore(tempDir, String.serializer()),
-                transport = object : SyncTransport<String> {
-                    override suspend fun pushMutation(owner: OwnerScope.Authenticated, mutation: OutboxMutation<String>) =
-                        PushResult.Acknowledged(mutation.revision)
-                    override suspend fun fetchRemoteSnapshot(owner: OwnerScope.Authenticated) =
-                        FetchResult.Success(emptyMap<String, String>())
-                },
-                clockEpochMs = { 1_700_000_000L },
-            )
-            engine.switchOwner(userA)
-            repeat(50) { engine.upsert("warm-$it", "payload") }
+            // 3a. AtomicFilePartitionStore (O(N) full-file rewrite at 1,000 records)
+            val jsonStore = AtomicFilePartitionStore(tempDir.resolve("json"), String.serializer())
+            val jsonEngine = VeriSyncEngine(store = jsonStore, transport = noopTransport, clockEpochMs = { 1_700_000_000L })
+            jsonEngine.switchOwner(userA)
+            // Seed 1,000 records in bulk
+            val seedRecords = (0 until preloadCount).associate { "meal-$it" to "Chicken Biryani ${it}g | 436 kcal" }
+            jsonStore.save(io.github.vamsikrishna.verisync.sync.PartitionSnapshot(owner = userA, records = seedRecords))
+            jsonEngine.switchOwner(userA)
+
+            val jsonTimes = LongArray(samples)
             for (i in 0 until samples) {
-                val key = "k-${i % 25}"
                 val start = System.nanoTime()
-                engine.upsert(key, "payload-$i")
-                times[i] = System.nanoTime() - start
+                jsonEngine.upsert("meal-${i % preloadCount}", "Updated meal payload $i")
+                jsonTimes[i] = System.nanoTime() - start
             }
-            times.sort()
+            jsonTimes.sort()
             latencies += LatencyStats(
-                operation = "VeriSyncEngine.upsert (AtomicFilePartitionStore durable disk)",
+                operation = "Upsert @ 500 records — AtomicFilePartitionStore O(N) JSON",
                 samples = samples,
-                p50Micros = round2(percentileMicros(times, 0.50)),
-                p99Micros = round2(percentileMicros(times, 0.99)),
+                p50Micros = round2(percentileMicros(jsonTimes, 0.50)),
+                p99Micros = round2(percentileMicros(jsonTimes, 0.99)),
             )
+
+            // 3b. SqliteWalPartitionStore (O(1) row-level ACID WAL commit at 1,000 records)
+            SqliteWalPartitionStore(tempDir.resolve("verisync.db"), String.serializer()).use { walStore ->
+                walStore.save(io.github.vamsikrishna.verisync.sync.PartitionSnapshot(owner = userA, records = seedRecords))
+                val walEngine = VeriSyncEngine(store = walStore, transport = noopTransport, clockEpochMs = { 1_700_000_000L })
+                walEngine.switchOwner(userA)
+
+                val walTimes = LongArray(samples)
+                for (i in 0 until samples) {
+                    val start = System.nanoTime()
+                    walEngine.upsert("meal-${i % preloadCount}", "Updated meal payload $i")
+                    walTimes[i] = System.nanoTime() - start
+                }
+                walTimes.sort()
+                latencies += LatencyStats(
+                    operation = "Upsert @ 500 records — SqliteWalPartitionStore O(1) WAL",
+                    samples = samples,
+                    p50Micros = round2(percentileMicros(walTimes, 0.50)),
+                    p99Micros = round2(percentileMicros(walTimes, 0.99)),
+                )
+            }
         } finally {
             tempDir.toFile().deleteRecursively()
         }
@@ -432,7 +446,7 @@ fun main() = runBlocking {
     Files.writeString(jsonPath, json.encodeToString(report))
 
     val md = buildString {
-        appendLine("# VeriSync Deterministic Chaos & Latency Benchmark Report")
+        appendLine("# VeriSync v0.2.0 Deterministic Chaos, Scaling & Latency Benchmark Report")
         appendLine()
         appendLine("- **Generated (UTC):** `${report.generatedAtUtc}`")
         appendLine("- **Deterministic Seed:** `${report.seed}`")
@@ -458,7 +472,7 @@ fun main() = runBlocking {
             )
         }
         appendLine()
-        appendLine("## 2. Hot-Path Latency")
+        appendLine("## 2. Hot-Path Latency & Storage Scaling (500-Record Partition)")
         appendLine()
         appendLine("| Operation | Samples | p50 (µs) | p99 (µs) |")
         appendLine("| :--- | ---: | ---: | ---: |")

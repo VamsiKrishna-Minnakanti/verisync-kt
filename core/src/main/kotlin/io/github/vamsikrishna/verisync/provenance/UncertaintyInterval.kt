@@ -8,10 +8,10 @@ import kotlin.math.max
  * of AI estimation bounds across sums and products (e.g., `grams × kcalPer100g / 100`).
  */
 @Serializable
-data class UncertaintyInterval(
-    val lower: Double,
-    val expected: Double,
-    val upper: Double,
+public data class UncertaintyInterval(
+    public val lower: Double,
+    public val expected: Double,
+    public val upper: Double,
 ) {
     init {
         require(lower.isFinite() && expected.isFinite() && upper.isFinite()) {
@@ -23,14 +23,14 @@ data class UncertaintyInterval(
     }
 
     /** Total interval width (`upper - lower`). */
-    val width: Double
+    public val width: Double
         get() = upper - lower
 
     /**
      * Symmetric relative half-width `(upper - lower) / (2 * expected)` when `expected > 0.0`,
-     * or `0.0` when `expected == 0.0` and `width == 0.0` (or `Double.POSITIVE_INFINITY` if `expected == 0.0` and `width > 0.0`).
+     * or `0.0` when `expected == 0.0` and `width == 0.0`.
      */
-    val relativeHalfWidth: Double
+    public val relativeHalfWidth: Double
         get() = when {
             width == 0.0 -> 0.0
             expected > 0.0 -> width / (2.0 * expected)
@@ -38,14 +38,14 @@ data class UncertaintyInterval(
         }
 
     /** Exact interval addition: `[a1 + a2, e1 + e2, b1 + b2]`. */
-    operator fun plus(other: UncertaintyInterval): UncertaintyInterval = UncertaintyInterval(
+    public operator fun plus(other: UncertaintyInterval): UncertaintyInterval = UncertaintyInterval(
         lower = lower + other.lower,
         expected = expected + other.expected,
         upper = upper + other.upper,
     )
 
     /** Scales all bounds by a non-negative constant factor. */
-    fun scale(factor: Double): UncertaintyInterval {
+    public fun scale(factor: Double): UncertaintyInterval {
         require(factor.isFinite() && factor >= 0.0) { "Scale factor must be finite and >= 0.0, got $factor" }
         return UncertaintyInterval(
             lower = lower * factor,
@@ -56,9 +56,8 @@ data class UncertaintyInterval(
 
     /**
      * Exact interval multiplication for non-negative quantities (e.g., portion mass × nutrient density).
-     * Both estimation margins compound conservatively rather than collapsing to point estimates.
      */
-    fun multiplyNonNegative(other: UncertaintyInterval): UncertaintyInterval {
+    public fun multiplyNonNegative(other: UncertaintyInterval): UncertaintyInterval {
         require(lower >= 0.0 && other.lower >= 0.0) {
             "multiplyNonNegative requires non-negative intervals: $this and $other"
         }
@@ -69,17 +68,16 @@ data class UncertaintyInterval(
         )
     }
 
-    companion object {
-        val ZERO: UncertaintyInterval = UncertaintyInterval(0.0, 0.0, 0.0)
+    public companion object {
+        public val ZERO: UncertaintyInterval = UncertaintyInterval(0.0, 0.0, 0.0)
 
         /** Exact point value with zero epistemic uncertainty. */
-        fun exact(value: Double): UncertaintyInterval = UncertaintyInterval(value, value, value)
+        public fun exact(value: Double): UncertaintyInterval = UncertaintyInterval(value, value, value)
 
         /**
-         * Builds a non-negative interval around [expected] using a symmetric [relativeErrorMargin]
-         * (e.g., `expected = 200.0`, `relativeErrorMargin = 0.20` -> `[160.0, 200.0, 240.0]`).
+         * Builds a non-negative interval around [expected] using a symmetric [relativeErrorMargin].
          */
-        fun fromNonNegativeMargin(expected: Double, relativeErrorMargin: Double): UncertaintyInterval {
+        public fun fromNonNegativeMargin(expected: Double, relativeErrorMargin: Double): UncertaintyInterval {
             require(expected.isFinite() && expected >= 0.0) { "expected must be finite and >= 0.0, got $expected" }
             require(relativeErrorMargin.isFinite() && relativeErrorMargin >= 0.0) {
                 "relativeErrorMargin must be finite and >= 0.0, got $relativeErrorMargin"

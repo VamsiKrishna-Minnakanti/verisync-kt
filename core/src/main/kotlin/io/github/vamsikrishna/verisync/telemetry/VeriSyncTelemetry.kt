@@ -10,30 +10,27 @@ import kotlin.math.abs
 
 /**
  * Zero-PII, aggregate reliability and AI-safety telemetry snapshot.
- *
- * Captures strictly non-identifying counters so production apps can quantify:
- * - How many unverified AI estimates were quarantined before clinical health-store export.
- * - Mean absolute calorie/metric correction delta caught by explicit user confirmation.
- * - Offline sync fencing reliability (stale ACKs fenced, cross-account responses dropped).
  */
 @Serializable
-data class TelemetrySnapshot(
-    val clinicalExportsAllowed: Long = 0L,
-    val clinicalExportsQuarantined: Long = 0L,
-    val aiCorrectionEvents: Long = 0L,
-    val cumulativeAbsoluteCorrectionDelta: Double = 0.0,
-    val offlineMutationsQueued: Long = 0L,
-    val offlineMutationsSynced: Long = 0L,
-    val staleAcksFenced: Long = 0L,
-    val crossAccountResponsesDiscarded: Long = 0L,
-    val authExpiredPreservedEvents: Long = 0L,
+public data class TelemetrySnapshot(
+    public val clinicalExportsAllowed: Long = 0L,
+    public val clinicalExportsQuarantined: Long = 0L,
+    public val aiCorrectionEvents: Long = 0L,
+    public val cumulativeAbsoluteCorrectionDelta: Double = 0.0,
+    public val offlineMutationsQueued: Long = 0L,
+    public val offlineMutationsSynced: Long = 0L,
+    public val staleAcksFenced: Long = 0L,
+    public val crossAccountResponsesDiscarded: Long = 0L,
+    public val authExpiredPreservedEvents: Long = 0L,
+    public val deadLetterMutationsQuarantined: Long = 0L,
+    public val auditChainEntriesAppended: Long = 0L,
 ) {
     /** Average magnitude of error corrected per user confirmation event (0.0 if none). */
-    val meanAbsoluteCorrectionDelta: Double
+    public val meanAbsoluteCorrectionDelta: Double
         get() = if (aiCorrectionEvents == 0L) 0.0 else cumulativeAbsoluteCorrectionDelta / aiCorrectionEvents.toDouble()
 
     /** Percentage of clinical export evaluations quarantined due to unresolved AI uncertainty. */
-    val quarantineRatePct: Double
+    public val quarantineRatePct: Double
         get() {
             val total = clinicalExportsAllowed + clinicalExportsQuarantined
             return if (total == 0L) 0.0 else (clinicalExportsQuarantined * 100.0) / total.toDouble()
@@ -43,24 +40,20 @@ data class TelemetrySnapshot(
 /**
  * Thread-safe aggregate telemetry recorder backed by [StateFlow].
  */
-class VeriSyncTelemetry {
+public class VeriSyncTelemetry {
     private val mutex = Mutex()
     private val _snapshot = MutableStateFlow(TelemetrySnapshot())
-    val snapshot: StateFlow<TelemetrySnapshot> = _snapshot.asStateFlow()
+    public val snapshot: StateFlow<TelemetrySnapshot> = _snapshot.asStateFlow()
 
-    suspend fun recordClinicalExportAllowed() = update {
+    public suspend fun recordClinicalExportAllowed(): Unit = update {
         it.copy(clinicalExportsAllowed = it.clinicalExportsAllowed + 1L)
     }
 
-    suspend fun recordClinicalExportQuarantined() = update {
+    public suspend fun recordClinicalExportQuarantined(): Unit = update {
         it.copy(clinicalExportsQuarantined = it.clinicalExportsQuarantined + 1L)
     }
 
-    /**
-     * Records the magnitude of change (`|confirmedValue - aiEstimatedValue|`) when a user
-     * corrects an AI-estimated quantity or modifier (e.g., kcal delta after editing grams/oil).
-     */
-    suspend fun recordAiCorrection(aiEstimatedValue: Double, confirmedValue: Double) {
+    public suspend fun recordAiCorrection(aiEstimatedValue: Double, confirmedValue: Double) {
         require(aiEstimatedValue.isFinite() && confirmedValue.isFinite()) {
             "Telemetry values must be finite"
         }
@@ -73,24 +66,32 @@ class VeriSyncTelemetry {
         }
     }
 
-    suspend fun recordOfflineMutationQueued() = update {
+    public suspend fun recordOfflineMutationQueued(): Unit = update {
         it.copy(offlineMutationsQueued = it.offlineMutationsQueued + 1L)
     }
 
-    suspend fun recordOfflineMutationSynced() = update {
+    public suspend fun recordOfflineMutationSynced(): Unit = update {
         it.copy(offlineMutationsSynced = it.offlineMutationsSynced + 1L)
     }
 
-    suspend fun recordStaleAckFenced() = update {
+    public suspend fun recordStaleAckFenced(): Unit = update {
         it.copy(staleAcksFenced = it.staleAcksFenced + 1L)
     }
 
-    suspend fun recordCrossAccountResponseDiscarded() = update {
+    public suspend fun recordCrossAccountResponseDiscarded(): Unit = update {
         it.copy(crossAccountResponsesDiscarded = it.crossAccountResponsesDiscarded + 1L)
     }
 
-    suspend fun recordAuthExpiredPreserved() = update {
+    public suspend fun recordAuthExpiredPreserved(): Unit = update {
         it.copy(authExpiredPreservedEvents = it.authExpiredPreservedEvents + 1L)
+    }
+
+    public suspend fun recordDeadLetterQuarantined(): Unit = update {
+        it.copy(deadLetterMutationsQuarantined = it.deadLetterMutationsQuarantined + 1L)
+    }
+
+    public suspend fun recordAuditEntryAppended(): Unit = update {
+        it.copy(auditChainEntriesAppended = it.auditChainEntriesAppended + 1L)
     }
 
     private suspend inline fun update(transform: (TelemetrySnapshot) -> TelemetrySnapshot) {

@@ -9,26 +9,47 @@ import kotlinx.serialization.Serializable
  * cannot resurrect locally deleted records before the server acknowledges the delete.
  */
 @Serializable
-data class OutboxMutation<T>(
-    val recordId: String,
-    val revision: String,
-    val owner: OwnerScope.Authenticated,
-    val payload: T?,
-    val createdAtEpochMs: Long,
+public data class OutboxMutation<T>(
+    public val recordId: String,
+    public val revision: String,
+    public val owner: OwnerScope.Authenticated,
+    public val payload: T?,
+    public val createdAtEpochMs: Long,
+    public val attemptCount: Int = 0,
+    public val nextRetryAtEpochMs: Long = 0L,
 ) {
     init {
         require(recordId.isNotBlank()) { "recordId must not be blank" }
         require(revision.isNotBlank()) { "revision must not be blank" }
         require(createdAtEpochMs >= 0L) { "createdAtEpochMs must be >= 0" }
+        require(attemptCount >= 0) { "attemptCount must be >= 0" }
+        require(nextRetryAtEpochMs >= 0L) { "nextRetryAtEpochMs must be >= 0" }
     }
 
     /** True when this mutation deletes [recordId] on the server. */
-    val isTombstone: Boolean
+    public val isTombstone: Boolean
         get() = payload == null
 }
 
+/**
+ * Quarantined poison-pill mutation rejected permanently by the server (e.g., HTTP 400/422
+ * schema validation error) so it never causes head-of-line blocking for other queued edits.
+ */
 @Serializable
-enum class SyncStatus {
+public data class DeadLetterMutation<T>(
+    public val mutation: OutboxMutation<T>,
+    public val httpStatus: Int,
+    public val reason: String,
+    public val quarantinedAtEpochMs: Long,
+) {
+    init {
+        require(reason.isNotBlank()) { "Dead-letter reason must not be blank" }
+        require(quarantinedAtEpochMs >= 0L) { "quarantinedAtEpochMs must be >= 0" }
+    }
+}
+
+@Serializable
+public enum class SyncStatus {
     /** Active owner is [OwnerScope.Guest]; data remains strictly local. */
     LOCAL_ONLY,
 
@@ -49,17 +70,19 @@ enum class SyncStatus {
  * Immutable point-in-time state of a single [OwnerScope] partition.
  */
 @Serializable
-data class PartitionSnapshot<T>(
-    val owner: OwnerScope,
-    val records: Map<String, T> = emptyMap(),
-    val pendingOutbox: Map<String, OutboxMutation<T>> = emptyMap(),
-    val syncStatus: SyncStatus = if (owner is OwnerScope.Guest) SyncStatus.LOCAL_ONLY else SyncStatus.SYNCED,
+public data class PartitionSnapshot<T>(
+    public val owner: OwnerScope,
+    public val records: Map<String, T> = emptyMap(),
+    public val pendingOutbox: Map<String, OutboxMutation<T>> = emptyMap(),
+    public val deadLetterOutbox: Map<String, DeadLetterMutation<T>> = emptyMap(),
+    public val syncStatus: SyncStatus = if (owner is OwnerScope.Guest) SyncStatus.LOCAL_ONLY else SyncStatus.SYNCED,
 ) {
-    companion object {
-        fun <T> empty(owner: OwnerScope): PartitionSnapshot<T> = PartitionSnapshot(
+    public companion object {
+        public fun <T> empty(owner: OwnerScope): PartitionSnapshot<T> = PartitionSnapshot(
             owner = owner,
             records = emptyMap(),
             pendingOutbox = emptyMap(),
+            deadLetterOutbox = emptyMap(),
             syncStatus = if (owner is OwnerScope.Guest) SyncStatus.LOCAL_ONLY else SyncStatus.SYNCED,
         )
     }

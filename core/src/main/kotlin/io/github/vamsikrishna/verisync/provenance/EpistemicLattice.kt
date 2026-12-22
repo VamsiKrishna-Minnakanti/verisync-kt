@@ -4,22 +4,16 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Deterministic join-semilattice ($\sqcup$) over [VerificationState].
+ * Deterministic join-semilattice (`⊔`) over [VerificationState].
  *
- * Guarantees conservative uncertainty propagation when aggregating multiple records
- * (e.g., summing verified items and AI-estimated items into a daily nutrition total):
- * - **Commutative:** `join(a, b) == join(b, a)` (modulo deterministic metadata tie-break)
- * - **Associative:** `join(join(a, b), c) == join(a, join(b, c))`
- * - **Idempotent:** `join(a, a) == a`
- * - **Monotonic:** uncertainty can only remain equal or increase under aggregation;
- *   an AI-estimated input can never be laundered into [VerificationState.ReferenceVerified].
+ * Guarantees conservative uncertainty propagation when aggregating multiple records:
+ * commutative, associative, idempotent, and monotonic (an AI-estimated input can never
+ * be laundered into [VerificationState.ReferenceVerified]).
  */
-object EpistemicLattice {
+public object EpistemicLattice {
 
-    /**
-     * Computes the conservative least upper bound (`a ⊔ b`) in the uncertainty semilattice.
-     */
-    fun join(a: VerificationState, b: VerificationState): VerificationState {
+    /** Computes the conservative least upper bound (`a ⊔ b`) in the uncertainty semilattice. */
+    public fun join(a: VerificationState, b: VerificationState): VerificationState {
         if (a.uncertaintyRank != b.uncertaintyRank) {
             return if (a.uncertaintyRank > b.uncertaintyRank) a else b
         }
@@ -44,14 +38,14 @@ object EpistemicLattice {
     }
 
     /** Joins all states in [states], returning `null` if empty. */
-    fun joinAll(states: Iterable<VerificationState>): VerificationState? =
+    public fun joinAll(states: Iterable<VerificationState>): VerificationState? =
         states.reduceOrNull { acc, next -> join(acc, next) }
 
     /**
      * Conservatively merges two provenance axis maps. Axes present in both maps are joined
      * via [join]; axes present in only one map are preserved as-is.
      */
-    fun mergeAxes(
+    public fun mergeAxes(
         left: Map<ProvenanceAxis, VerificationState>,
         right: Map<ProvenanceAxis, VerificationState>,
     ): Map<ProvenanceAxis, VerificationState> {
