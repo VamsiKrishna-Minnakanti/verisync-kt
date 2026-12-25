@@ -125,12 +125,12 @@ class VeriSyncPropertyFuzzTest {
                         }
                     }
                     // Switch owner
-                    in 78..88 -> {
+                    in 78..86 -> {
                         activeOwner = owners[rng.nextInt(owners.size)]
                         engine.switchOwner(activeOwner)
                     }
                     // Claim guest into authenticated account
-                    in 89..93 -> {
+                    in 87..90 -> {
                         if (activeOwner is OwnerScope.Authenticated) {
                             val guestCopy = LinkedHashMap(oracleRecords.getValue(OwnerScope.Guest))
                             engine.claimGuestRecordsIntoActiveAccount(GuestClaimConflictPolicy.KEEP_ACCOUNT_EXISTING)
@@ -141,7 +141,24 @@ class VeriSyncPropertyFuzzTest {
                             oracleRecords.getValue(OwnerScope.Guest).clear()
                         }
                     }
-                    // Simulated OS process death & fresh SQLite WAL reboot!
+                    // Dead-letter recovery (requeue quarantined mutation back into outbox)
+                    in 91..93 -> {
+                        val dlEntry = engine.state.value.deadLetterOutbox.entries.firstOrNull()
+                        if (dlEntry != null) {
+                            val dlId = dlEntry.key
+                            val requeued = engine.requeueDeadLetter(dlId)
+                            assertTrue(requeued, "Step $step failed to requeue dead-letter $dlId")
+                            assertTrue(engine.state.value.pendingOutbox.containsKey(dlId))
+                            assertFalse(engine.state.value.deadLetterOutbox.containsKey(dlId))
+                            val payload = dlEntry.value.mutation.payload
+                            if (payload != null) {
+                                oracleRecords.getValue(activeOwner)[dlId] = payload
+                            } else {
+                                oracleRecords.getValue(activeOwner).remove(dlId)
+                            }
+                        }
+                    }
+                    // Simulated restart recovery (close & reopen SQLite WAL from disk)
                     else -> {
                         val beforeCrash = engine.state.value
                         store.close()

@@ -327,9 +327,16 @@ public class VeriSyncEngine<T>(
             nextRetryAtEpochMs = 0L,
             createdAtEpochMs = clockEpochMs(),
         )
+        val nextRecords = LinkedHashMap(current.records).apply {
+            if (refreshed.payload != null) put(recordId, refreshed.payload) else remove(recordId)
+        }
         val nextOutbox = LinkedHashMap(current.pendingOutbox).apply { put(recordId, refreshed) }
         val nextDeadLetters = LinkedHashMap(current.deadLetterOutbox).apply { remove(recordId) }
-        val updated = current.copy(pendingOutbox = nextOutbox, deadLetterOutbox = nextDeadLetters)
+        val updated = current.copy(
+            records = nextRecords,
+            pendingOutbox = nextOutbox,
+            deadLetterOutbox = nextDeadLetters,
+        )
         store.save(updated)
         _state.value = updated
         true
@@ -406,6 +413,7 @@ public class VeriSyncEngine<T>(
 
         val nextRecords = LinkedHashMap(current.records)
         val nextOutbox = LinkedHashMap(current.pendingOutbox)
+        val nextDeadLetters = LinkedHashMap(current.deadLetterOutbox)
         var imported = 0
         var skipped = 0
 
@@ -423,10 +431,15 @@ public class VeriSyncEngine<T>(
                 payload = guestRecord,
                 createdAtEpochMs = clockEpochMs(),
             )
+            nextDeadLetters.remove(recordId)
             imported += 1
         }
 
-        val updatedAccount = current.copy(records = nextRecords, pendingOutbox = nextOutbox)
+        val updatedAccount = current.copy(
+            records = nextRecords,
+            pendingOutbox = nextOutbox,
+            deadLetterOutbox = nextDeadLetters,
+        )
         store.save(updatedAccount)
         store.clear(OwnerScope.Guest)
         _state.value = updatedAccount

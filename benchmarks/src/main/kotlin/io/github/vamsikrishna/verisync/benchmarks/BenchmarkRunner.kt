@@ -387,6 +387,11 @@ fun main() = runBlocking {
             jsonStore.save(io.github.vamsikrishna.verisync.sync.PartitionSnapshot(owner = userA, records = seedRecords))
             jsonEngine.switchOwner(userA)
 
+            val warmupCount = 20
+            for (w in 0 until warmupCount) {
+                jsonEngine.upsert("meal-${w % preloadCount}", "Warmup payload $w")
+            }
+
             val jsonTimes = LongArray(samples)
             for (i in 0 until samples) {
                 val start = System.nanoTime()
@@ -401,11 +406,15 @@ fun main() = runBlocking {
                 p99Micros = round2(percentileMicros(jsonTimes, 0.99)),
             )
 
-            // 3b. SqliteWalPartitionStore (O(1) row-level ACID WAL commit at 1,000 records)
+            // 3b. SqliteWalPartitionStore (indexed row-level ACID WAL commit at 500 records)
             SqliteWalPartitionStore(tempDir.resolve("verisync.db"), String.serializer()).use { walStore ->
                 walStore.save(io.github.vamsikrishna.verisync.sync.PartitionSnapshot(owner = userA, records = seedRecords))
                 val walEngine = VeriSyncEngine(store = walStore, transport = noopTransport, clockEpochMs = { 1_700_000_000L })
                 walEngine.switchOwner(userA)
+
+                for (w in 0 until warmupCount) {
+                    walEngine.upsert("meal-${w % preloadCount}", "Warmup payload $w")
+                }
 
                 val walTimes = LongArray(samples)
                 for (i in 0 until samples) {
@@ -415,7 +424,7 @@ fun main() = runBlocking {
                 }
                 walTimes.sort()
                 latencies += LatencyStats(
-                    operation = "Upsert @ 500 records — SqliteWalPartitionStore O(1) WAL",
+                    operation = "Upsert @ 500 records — SqliteWalPartitionStore WAL",
                     samples = samples,
                     p50Micros = round2(percentileMicros(walTimes, 0.50)),
                     p99Micros = round2(percentileMicros(walTimes, 0.99)),
