@@ -261,7 +261,7 @@ public class AndroidSqliteWalPartitionStore<T>(
     }
 
     private inline fun inWriteTransaction(db: SQLiteDatabase, block: () -> Unit) {
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             block()
             db.setTransactionSuccessful()
@@ -300,8 +300,8 @@ public class AndroidSqliteWalPartitionStore<T>(
             super.onConfigure(db)
             db.enableWriteAheadLogging()
             db.setForeignKeyConstraintsEnabled(true)
-            db.rawQuery("PRAGMA synchronous=NORMAL;", null).close()
-            db.rawQuery("PRAGMA busy_timeout=5000;", null).close()
+            db.rawQuery("PRAGMA synchronous=NORMAL;", null).use { it.moveToFirst() }
+            db.rawQuery("PRAGMA busy_timeout=5000;", null).use { it.moveToFirst() }
         }
 
         override fun onCreate(db: SQLiteDatabase) {
