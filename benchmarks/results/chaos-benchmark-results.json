@@ -1,5 +1,5 @@
 {
-    "generatedAtUtc": "2026-12-25T23:28:12.842926Z",
+    "generatedAtUtc": "2026-12-26T01:41:19.671933Z",
     "seed": 20261221,
     "javaVersion": "17.0.12",
     "osName": "Mac OS X",
@@ -44,31 +44,31 @@
             "operation": "Epistemic confirmAxis + Interval + ExportSafetyGate",
             "samples": 10000,
             "p50Micros": 1.17,
-            "p99Micros": 4.79
+            "p99Micros": 2.46
         },
         {
             "operation": "EpistemicAuditChain.appendTransition (SHA-256)",
             "samples": 1000,
-            "p50Micros": 70.38,
-            "p99Micros": 472.08
+            "p50Micros": 59.12,
+            "p99Micros": 453.42
         },
         {
             "operation": "EpistemicAuditChain.verifyIntegrity (1,000 SHA-256 entries)",
             "samples": 20,
-            "p50Micros": 22531.29,
-            "p99Micros": 46079.17
+            "p50Micros": 19256.17,
+            "p99Micros": 28869.75
         },
         {
             "operation": "Upsert @ 500 records — AtomicFilePartitionStore O(N) JSON",
             "samples": 100,
-            "p50Micros": 825.25,
-            "p99Micros": 1494.25
+            "p50Micros": 768.71,
+            "p99Micros": 1522.92
         },
         {
             "operation": "Upsert @ 500 records — SqliteWalPartitionStore WAL",
             "samples": 100,
-            "p50Micros": 138.83,
-            "p99Micros": 513.5
+            "p50Micros": 119.17,
+            "p99Micros": 192.75
         }
     ]
 }

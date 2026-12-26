@@ -7,7 +7,7 @@ on:
     branches: [ main ]
 
 jobs:
-  verify:
+  verify-kotlin-jvm:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -19,5 +19,14 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Run unit tests and chaos benchmarks
+      - name: Run Kotlin unit tests, SQLite WAL property fuzzer, and chaos benchmarks
         run: ./gradlew :core:test :health-adapter:test :benchmarks:run --no-daemon
+
+  verify-swift:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Swift 6 concurrency & Apple SQLite3 WAL verification
+        run: swift run -c release VeriSyncSwiftVerify

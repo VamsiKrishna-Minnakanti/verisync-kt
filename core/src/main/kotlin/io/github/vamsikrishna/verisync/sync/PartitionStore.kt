@@ -13,7 +13,7 @@ import java.nio.file.StandardCopyOption
  *
  * Implementations may override the row-level atomic helpers ([upsertRecord], [deleteRecord],
  * [acknowledgeMutation], [updateOutboxMutation], [quarantineDeadLetter], [updateSyncStatus])
- * to achieve `O(1)` incremental disk commits (as implemented by [SqliteWalPartitionStore]),
+ * to achieve indexed, incremental row-level disk commits (as implemented by [SqliteWalPartitionStore]),
  * while simpler backends only need [load], [save], and [clear].
  */
 public interface PartitionStore<T> {
@@ -113,7 +113,7 @@ public class AtomicFilePartitionStore<T>(
         if (!Files.exists(file)) {
             return@withLock PartitionSnapshot.empty(owner)
         }
-        val raw = Files.readString(file)
+        val raw = String(Files.readAllBytes(file), Charsets.UTF_8)
         json.decodeFromString(snapshotSerializer, raw)
     }
 
@@ -122,7 +122,7 @@ public class AtomicFilePartitionStore<T>(
             val target = partitionFile(snapshot.owner)
             val tmp = directory.resolve("${snapshot.owner.partitionKey}.json.tmp")
             val encoded = json.encodeToString(snapshotSerializer, snapshot)
-            Files.writeString(tmp, encoded)
+            Files.write(tmp, encoded.toByteArray(Charsets.UTF_8))
             Files.move(
                 tmp,
                 target,

@@ -11,7 +11,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 
 /**
- * Production-grade, `O(1)` row-level ACID SQLite [PartitionStore] running in **WAL (Write-Ahead Logging)** mode.
+ * Production-grade, indexed row-level ACID SQLite [PartitionStore] running in **WAL (Write-Ahead Logging)** mode.
  *
  * Unlike full-file JSON snapshots (`O(N)` per write), every [upsertRecord], [deleteRecord],
  * [acknowledgeMutation], and [quarantineDeadLetter] executes in a single indexed SQLite
