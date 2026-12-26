@@ -47,7 +47,7 @@ class OnDevicePiiRedactorTest {
     }
 
     @Test
-    fun `AgentPayloadGuard wipes vault even when network call throws`() = runBlocking {
+    fun `AgentPayloadGuard rehydrates reply and propagates errors safely`() = runBlocking {
         val guard = AgentPayloadGuard(redactor)
         val (reply, redaction) = guard.executeProtected(
             rawOutboundPayload = "Refill Rx #RX774411 for (469) 555-0144",
@@ -58,6 +58,17 @@ class OnDevicePiiRedactorTest {
         }
         assertEquals(2, redaction.spans.size)
         assertEquals("Scheduled refill for RX774411 and will text (469) 555-0144.", reply)
+
+        var threw = false
+        try {
+            guard.executeProtected("Card 4532-0151-1283-0366 next") { sanitized, _ ->
+                assertEquals("Card <PII_PAYMENT_CARD_1> next", sanitized)
+                throw IllegalStateException("Simulated transport failure")
+            }
+        } catch (_: IllegalStateException) {
+            threw = true
+        }
+        assertTrue(threw, "Expected network exception to propagate while finally wipes vault")
     }
 
     @Test
@@ -82,10 +93,11 @@ class OnDevicePiiRedactorTest {
             val card = generateValidLuhnCard(i)
             val dob = String.format("%02d/%02d/%04d", 1 + (i % 12), 1 + (i % 28), 1960 + (i % 45))
             val rx = "RX${100000 + i}"
+            val memberId = "MRN-${200000 + i}"
             val email = "user$i@clinic-test.org"
             val phone = String.format("(%03d) 555-%04d", 200 + (i % 700), 1000 + i)
-            val prompt = "Check order for DOB: $dob, Rx #$rx, SSN $ssn, card $card, call $phone or $email."
-            sensitivePrompts.add(prompt to listOf(ssn, card, dob, rx, email, phone))
+            val prompt = "Check order for DOB: $dob, Rx #$rx, MRN: $memberId, SSN $ssn, card $card, call $phone or $email."
+            sensitivePrompts.add(prompt to listOf(ssn, card, dob, rx, memberId, email, phone))
 
             // Clean decoy prompt with non-Luhn 16-digit order IDs, timestamps, SKUs, and prices.
             val fakeOrderBase = "888877776666" + String.format("%04d", i)
@@ -99,7 +111,7 @@ class OnDevicePiiRedactorTest {
             )
         }
 
-        // 1. Recall check on 500 sensitive prompts (3,000 total sensitive tokens)
+        // 1. Recall check on 500 sensitive prompts (3,500 total sensitive tokens across all 7 categories)
         var leaks = 0
         for ((prompt, secrets) in sensitivePrompts) {
             val res = redactor.redact(prompt)
@@ -107,7 +119,7 @@ class OnDevicePiiRedactorTest {
                 if (res.sanitizedText.contains(secret)) leaks++
             }
         }
-        assertEquals(0, leaks, "Expected 0 PII/PHI leaks across 3,000 sensitive tokens in 500 prompts")
+        assertEquals(0, leaks, "Expected 0 PII/PHI leaks across 3,500 sensitive tokens in 500 prompts")
 
         // 2. False-positive check on 500 clean commerce decoy prompts
         var falsePositives = 0

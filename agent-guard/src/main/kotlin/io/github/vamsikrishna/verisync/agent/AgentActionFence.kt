@@ -113,7 +113,6 @@ public class AgentActionFence(
     public suspend fun switchOwner(owner: OwnerScope): Long = mutex.withLock {
         activeOwner = owner
         sessionEpoch += 1L
-        inFlight.clear()
         sessionEpoch
     }
 

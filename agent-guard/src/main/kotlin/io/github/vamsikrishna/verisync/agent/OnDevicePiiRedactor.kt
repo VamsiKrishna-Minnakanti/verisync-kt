@@ -143,7 +143,7 @@ public class OnDevicePiiRedactor(
 
     public companion object {
         private val SSN_REGEX = Regex("""\b\d{3}-\d{2}-\d{4}\b""")
-        private val CARD_CANDIDATE_REGEX = Regex("""(?<!\d)(?:\d[ -]?){13,19}(?!\d)""")
+        private val CARD_CANDIDATE_REGEX = Regex("""(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)""")
         private val DOB_CONTEXT_REGEX = Regex(
             """(?i)\b(?:DOB|Date\s+of\s+Birth|Birthdate|Born)\s*[:#-]?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})\b""",
         )

@@ -70,7 +70,7 @@ class AgentActionFencePropertyFuzzTest {
     }
 
     @Test
-    fun `stateful 1000-op property fuzzer and 3000-cycle fault comparison match oracle with zero violations`() = runBlocking {
+    fun `stateful 1000-op property fuzzer matches oracle with zero violations`() = runBlocking {
         val rng = Random(20261225L)
         var nowMs = 10_000L
         val fence = AgentActionFence(clockEpochMs = { nowMs })
