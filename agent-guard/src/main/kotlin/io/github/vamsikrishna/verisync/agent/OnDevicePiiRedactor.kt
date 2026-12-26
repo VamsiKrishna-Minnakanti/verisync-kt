@@ -168,13 +168,17 @@ public class OnDevicePiiRedactor(
             return area != 0 && area != 666 && area < 900 && group != 0 && serial != 0
         }
 
-        /** Standard Luhn mod-10 checksum validation for payment card PANs. */
+        /**
+         * Standard Luhn mod-10 checksum validation for payment card PANs.
+         * Normalizes Unicode decimal digits via [Character.digit] rather than subtracting `'0'`.
+         */
         public fun isValidLuhn(digitsOnly: String): Boolean {
-            if (digitsOnly.length !in 13..19 || digitsOnly.any { !it.isDigit() }) return false
+            if (digitsOnly.length !in 13..19) return false
             var sum = 0
             var doubleNext = false
             for (i in digitsOnly.length - 1 downTo 0) {
-                var d = digitsOnly[i] - '0'
+                var d = Character.digit(digitsOnly[i], 10)
+                if (d !in 0..9) return false
                 if (doubleNext) {
                     d *= 2
                     if (d > 9) d -= 9

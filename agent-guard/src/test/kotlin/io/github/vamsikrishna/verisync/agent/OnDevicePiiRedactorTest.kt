@@ -40,6 +40,9 @@ class OnDevicePiiRedactorTest {
         // 16-digit non-Luhn order ID & 12-digit UPC barcode + order timestamp
         val commerceText = "Order #9999888877776661 (UPC 049000042566) placed on 2026-12-25 for $42.50."
         assertFalse(OnDevicePiiRedactor.isValidLuhn("9999888877776661"))
+        // Unicode fullwidth digits normalize safely via Character.digit(..., 10)
+        assertTrue(OnDevicePiiRedactor.isValidLuhn("４５３２０１５１１２８３０３６６"))
+        assertFalse(OnDevicePiiRedactor.isValidLuhn("９９９９８８８８７７７７６６６１"))
 
         val result = redactor.redact(commerceText)
         assertFalse(result.hasRedactions, "Clean commerce prompt should not trigger false positives: ${result.spans}")
