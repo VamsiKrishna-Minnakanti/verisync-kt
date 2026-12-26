@@ -58,8 +58,13 @@ class AgentActionFencePropertyFuzzTest {
             replay,
         )
 
-        // 4. Account switch -> old session receipt for a new action is rejected
+        // 4. Account switch -> old session receipt AND cached outcome for User A are both blocked for User B
         fence.switchOwner(userB)
+        val crossAccountCached = fence.evaluateAndReserve(proposal, receipt, quoteV1)
+        assertEquals(
+            ActionExecutionDecision.Rejected("act-1", ActionRejectionReason.OWNER_MISMATCH),
+            crossAccountCached,
+        )
         val proposal2 = proposal.copy(actionId = "act-2")
         val receipt2 = receipt.copy(actionId = "act-2")
         val crossAccount = fence.evaluateAndReserve(proposal2, receipt2, quoteV1)
@@ -147,19 +152,19 @@ class AgentActionFencePropertyFuzzTest {
                     val key = targetOwner.partitionKey to actionId
 
                     when {
-                        oracleExecuted.containsKey(key) -> {
-                            assertEquals(
-                                ActionExecutionDecision.AlreadyExecuted(actionId, oracleExecuted.getValue(key)),
-                                actual,
-                                "Step $step expected idempotent replay",
-                            )
-                        }
-
                         oracleOwner != targetOwner -> {
                             assertEquals(
                                 ActionExecutionDecision.Rejected(actionId, ActionRejectionReason.OWNER_MISMATCH),
                                 actual,
                                 "Step $step expected OWNER_MISMATCH",
+                            )
+                        }
+
+                        oracleExecuted.containsKey(key) -> {
+                            assertEquals(
+                                ActionExecutionDecision.AlreadyExecuted(actionId, oracleExecuted.getValue(key)),
+                                actual,
+                                "Step $step expected idempotent replay",
                             )
                         }
 

@@ -127,18 +127,21 @@ public class AgentActionFence(
         receipt: ConfirmedActionReceipt?,
         currentStateQuoteHash: String,
     ): ActionExecutionDecision = mutex.withLock {
+        // 1. Active owner isolation MUST happen before reading cached outcomes so a stale
+        // caller for User A can never surface User A's cached result while User B is active.
+        if (activeOwner != proposal.owner) {
+            return@withLock ActionExecutionDecision.Rejected(proposal.actionId, ActionRejectionReason.OWNER_MISMATCH)
+        }
+
         val ledgerKey = proposal.owner.partitionKey to proposal.actionId
 
-        // 1. Check idempotency ledger first — even if the quote changed after execution,
-        // a retried tool call for an already-completed action must replay the cached outcome.
+        // 2. Check active owner's idempotency ledger — even if the quote changed after execution,
+        // a retried tool call for the same active owner replays the cached outcome cleanly.
         executedLedger[ledgerKey]?.let { cached ->
             return@withLock ActionExecutionDecision.AlreadyExecuted(proposal.actionId, cached)
         }
 
-        // 2. Active owner & session epoch isolation.
-        if (activeOwner != proposal.owner) {
-            return@withLock ActionExecutionDecision.Rejected(proposal.actionId, ActionRejectionReason.OWNER_MISMATCH)
-        }
+        // 3. Receipt presence, binding, and monotonic session epoch isolation.
         if (receipt == null) {
             return@withLock ActionExecutionDecision.Rejected(
                 proposal.actionId,
