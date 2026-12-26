@@ -10,6 +10,7 @@ rootProject.name = "verisync-kt"
 
 include(":core")
 include(":health-adapter")
+include(":agent-guard")
 include(":benchmarks")
 
 val hasAndroidSdk = file("local.properties").exists() ||

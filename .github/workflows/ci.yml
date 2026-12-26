@@ -19,8 +19,8 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Run Kotlin unit tests, SQLite WAL property fuzzer, and chaos benchmarks
-        run: ./gradlew :core:test :health-adapter:test :benchmarks:run --no-daemon
+      - name: Run Kotlin unit tests, property fuzzers, and chaos benchmarks
+        run: ./gradlew :core:test :health-adapter:test :agent-guard:test :benchmarks:run --no-daemon
 
   verify-swift:
     runs-on: macos-15

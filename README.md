@@ -1,16 +1,17 @@
 # VeriSync (`io.github.vamsikrishna.verisync`)
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/Release-v0.3.0-06B6D4.svg)](https://github.com/VamsiKrishna-Minnakanti/verisync-kt/releases/tag/v0.3.0)
+[![Release](https://img.shields.io/badge/Release-v0.4.0-06B6D4.svg)](https://github.com/VamsiKrishna-Minnakanti/verisync-kt/releases/tag/v0.4.0)
 [![Kotlin Explicit API](https://img.shields.io/badge/Kotlin-Explicit_API-7F52FF.svg)](docs/ARCHITECTURE.md)
 [![Swift 6](https://img.shields.io/badge/Swift-6.0_iOS_%7C_macOS-F05138.svg)](Package.swift)
 
 **Multi-Axis Epistemic Provenance, SHA-256 Causal Audit Lineage, and Revision-Fenced SQLite WAL Offline Sync Engine for Android (Kotlin) and iOS (Swift 6)**
 
-VeriSync is a cross-platform mobile SDK (`v0.3.0`, Kotlin `explicitApi()` + Swift 6 strict concurrency) designed to eliminate two silent failure modes in AI-assisted and offline-first mobile applications:
+VeriSync is a cross-platform mobile SDK (`v0.4.0`, Kotlin `explicitApi()` + Swift 6 strict concurrency) designed to eliminate three silent failure modes in AI-assisted and offline-first mobile applications:
 
 1. **Confirmation Conflation (Silent Hallucination Laundering):** When an LLM estimates multiple dimensions of a health or transaction record (portion mass, nutritional density per 100g, and hidden modifiers such as cooking oil), confirming one dimension must **never** silently mark AI-estimated reference values as verified truth or allow unverified estimates into clinical/health stores (Android Health Connect / Apple HealthKit).
 2. **Single-Device Offline Sync & Isolation Races:** Under flaky mobile connectivity, out-of-order network ACKs, stale background refreshes, mid-flight `401` token expiry, poison-pill `4xx` rejections, and shared-device account switches routinely clobber unacknowledged edits, block outboxes, or leak records across user partitions.
+3. **Unfenced Mobile AI Prompts & Tool Executions:** Outbound mobile LLM prompts and OCR transcripts frequently leak raw PII/PHI (SSNs, Luhn-valid card PANs, DOBs, Rx numbers, MRNs), while retried or stale-quote AI tool calls can double-execute or commit against outdated cart/clinical state.
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for formal semilattice definitions, concurrency lock discipline, state-machine diagrams, and persistence tradeoffs.
 
@@ -23,7 +24,8 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for formal semilattice defini
   - `sync`: `OwnerScope`, revision-fenced `OutboxMutation` with deletion tombstones, `DeadLetterMutation` poison-pill quarantine, `RetryBackoffPolicy`, `SqliteWalPartitionStore` (indexed row-level SQLite WAL), `AtomicFilePartitionStore`, `InMemoryPartitionStore`, and `VeriSyncEngine`.
   - `telemetry`: Zero-PII `VeriSyncTelemetry` & `TelemetrySnapshot`.
 - **`:android-sqlite` (`verisync-android-sqlite:0.3.0`)** — Native Android `SQLiteOpenHelper` / `SQLiteDatabase` WAL implementation (`AndroidSqliteWalPartitionStore`) executing atomic write transactions on `Dispatchers.IO`.
-- **`:health-adapter` (`verisync-health-adapter:0.3.0`)** — 4-macro (`kcal`, `protein`, `carbs`, `fat`) nutrition uncertainty & gated Android Health Connect `HealthConnectNutritionPayload` adapter.
+- **`:agent-guard` (`verisync-agent-guard:0.4.0`)** — Deterministic on-device PII/PHI redaction (`OnDevicePiiRedactor` with Luhn card validation, ephemeral `RedactionVault`, `AgentPayloadGuard`) and quote-fenced transactional AI action guard (`AgentActionFence`, `StateQuoteHasher`, idempotent replay ledger).
+- **`:health-adapter` (`verisync-health-adapter:0.4.0`)** — 4-macro (`kcal`, `protein`, `carbs`, `fat`) nutrition uncertainty & gated Android Health Connect `HealthConnectNutritionPayload` adapter.
 - **`VeriSyncSwift` (`Package.swift`, iOS 15+ / macOS 13+)** — Zero-dependency Swift 6 `actor VeriSyncEngine` + native Apple `libsqlite3` WAL `SqliteWalPartitionStore`.
 - **`:benchmarks`** — Reproducible 10,000-cycle deterministic fault-injection chaos & storage scaling harness.
 
@@ -41,11 +43,13 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.VamsiKrishna-Minnakanti.verisync-kt:verisync-core:v0.3.0")
+    implementation("com.github.VamsiKrishna-Minnakanti.verisync-kt:verisync-core:v0.4.0")
     // Native Android SQLiteDatabase WAL PartitionStore
-    implementation("com.github.VamsiKrishna-Minnakanti.verisync-kt:verisync-android-sqlite:v0.3.0")
+    implementation("com.github.VamsiKrishna-Minnakanti.verisync-kt:verisync-android-sqlite:v0.4.0")
+    // Optional: On-device PII/PHI redaction & transactional AI action fence
+    implementation("com.github.VamsiKrishna-Minnakanti.verisync-kt:verisync-agent-guard:v0.4.0")
     // Optional: 4-macro nutrition & Health Connect adapter
-    implementation("com.github.VamsiKrishna-Minnakanti.verisync-kt:verisync-health-adapter:v0.3.0")
+    implementation("com.github.VamsiKrishna-Minnakanti.verisync-kt:verisync-health-adapter:v0.4.0")
 }
 ```
 

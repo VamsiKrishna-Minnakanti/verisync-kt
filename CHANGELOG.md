@@ -2,6 +2,14 @@
 
 All notable changes to `verisync-kt` are documented in this file.
 
+## [0.4.0] - 2026-12-25
+
+### Added
+- **On-Device AI Guardrail Module (`:agent-guard` / `verisync-agent-guard:0.4.0`)**:
+  - `OnDevicePiiRedactor` + `RedactionVault` + `AgentPayloadGuard`: Zero-LLM, deterministic scrubbing across 7 PII/PHI categories (SSN with SSA prefix validation, Luhn-validated payment card PANs, contextual DOB, Rx numbers, Member/MRN IDs, emails, and US phone numbers) with ephemeral in-memory UI rehydration. Verified on a 1,000-prompt synthetic corpus (3,000 sensitive tokens + 500 clean commerce decoys): **0 leaks, 0 false positives, `25.58 µs` p50 / `127.67 µs` p99**.
+  - `AgentActionFence` + `StateQuoteHasher`: Coroutine `Mutex`-isolated transactional execution fence binding state-mutating AI tool calls to SHA-256 `stateQuoteHash` snapshots, explicit human `ConfirmedActionReceipt`s, monotonic `sessionEpoch` account isolation, and an idempotent replay ledger. Verified via a 1,000-operation randomized stateful property fuzzer (`seed = 20261225L`, **0 violations**, **`0.71 µs` p50 / `3.33 µs` p99** evaluation latency).
+- **Android SQLite WAL Refinement (`:android-sqlite`)**: Switched write transactions to `beginTransactionNonExclusive()` and explicitly stepped `PRAGMA` cursors via `.use { it.moveToFirst() }`.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

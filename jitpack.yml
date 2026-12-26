@@ -1,4 +1,4 @@
 jdk:
   - openjdk17
 install:
-  - ./gradlew :core:publishToMavenLocal :health-adapter:publishToMavenLocal :android-sqlite:publishToMavenLocal --no-daemon
+  - ./gradlew :core:publishToMavenLocal :health-adapter:publishToMavenLocal :agent-guard:publishToMavenLocal :android-sqlite:publishToMavenLocal --no-daemon
